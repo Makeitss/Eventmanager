@@ -1,0 +1,93 @@
+[
+  {
+    "capability": "code",
+    "source": "Python/FastAPI + Chrome MV3",
+    "outcome": "Recrear por las ocho fases",
+    "status": "in_progress",
+    "next_action": "Fase 1"
+  },
+  {
+    "capability": "schema",
+    "source": "SQL adjunto",
+    "outcome": "migrate",
+    "status": "pending",
+    "next_action": "Crear esquema con RLS"
+  },
+  {
+    "capability": "records",
+    "source": "SQLite Monitor",
+    "outcome": "migrate",
+    "status": "pending",
+    "next_action": "Ejecutar importador local; no subir monitor.db"
+  },
+  {
+    "capability": "auth identities",
+    "source": "Sin exportación de usuarios",
+    "outcome": "migrate",
+    "status": "pending",
+    "next_action": "Configurar acceso nuevo; confirmar usuarios existentes"
+  },
+  {
+    "capability": "authorization",
+    "source": "Roles y líneas del documento",
+    "outcome": "migrate",
+    "status": "pending",
+    "next_action": "RLS y pruebas"
+  },
+  {
+    "capability": "uploaded file bytes",
+    "source": "No incluidos",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "Importación posterior"
+  },
+  {
+    "capability": "external providers",
+    "source": "Ollama / bridge Baileys",
+    "outcome": "adapt",
+    "status": "pending",
+    "next_action": "Fases 2 y 6"
+  },
+  {
+    "capability": "public endpoints",
+    "source": "API Monitor",
+    "outcome": "adapt",
+    "status": "pending",
+    "next_action": "Fase 2"
+  },
+  {
+    "capability": "callbacks and webhooks",
+    "source": "Eventos del puente",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "Fase 2"
+  },
+  {
+    "capability": "schedules",
+    "source": "Loops Python",
+    "outcome": "adapt",
+    "status": "pending",
+    "next_action": "Fases 2–5"
+  },
+  {
+    "capability": "secrets",
+    "source": "No incluidos",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "Formulario seguro al desplegar puente"
+  },
+  {
+    "capability": "cutover",
+    "source": "Monitor local",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "Despliegue del puente y cambio de destino"
+  },
+  {
+    "capability": "verification",
+    "source": "Flujos y análisis",
+    "outcome": "verify",
+    "status": "pending",
+    "next_action": "Pruebas por fase"
+  }
+]

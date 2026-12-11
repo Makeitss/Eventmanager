@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## CRM architecture
+- Keep the TanStack Start file router and pinned framework versions; source React Router and Deno edge functions are adapted to native routes and server functions to match the managed runtime.
+- Keep browser data access on the generated Cloud client with RLS; roles and line membership are server-controlled to prevent privilege escalation.
+- Show explicit fictional demo data when signed out and query Cloud only after verified profile initialization; demo mode must never send WhatsApp messages.
+- Route-specific CRM views share the workspace shell and auth context; shared metadata defines a unique title and description for each content route.
