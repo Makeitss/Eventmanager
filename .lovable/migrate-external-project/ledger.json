@@ -4,14 +4,14 @@
     "source": "Python/FastAPI + Chrome MV3",
     "outcome": "Recrear por las ocho fases",
     "status": "in_progress",
-    "next_action": "Fase 1"
+    "next_action": "Fundación inicial disponible; terminar Fase 1 y seguir Fases 2–8"
   },
   {
     "capability": "schema",
     "source": "SQL adjunto",
     "outcome": "migrate",
-    "status": "pending",
-    "next_action": "Crear esquema con RLS"
+    "status": "verified",
+    "next_action": "31 tablas aplicadas; continuar funciones de negocio"
   },
   {
     "capability": "records",
@@ -25,14 +25,14 @@
     "source": "Sin exportación de usuarios",
     "outcome": "migrate",
     "status": "pending",
-    "next_action": "Configurar acceso nuevo; confirmar usuarios existentes"
+    "next_action": "Acceso nuevo implementado; usuarios existentes y correos reales no verificados"
   },
   {
     "capability": "authorization",
     "source": "Roles y líneas del documento",
     "outcome": "migrate",
-    "status": "pending",
-    "next_action": "RLS y pruebas"
+    "status": "verified_foundation",
+    "next_action": "RLS de lectura y notas verificados; invitaciones y permisos operativos pendientes"
   },
   {
     "capability": "uploaded file bytes",
@@ -87,7 +87,7 @@
     "capability": "verification",
     "source": "Flujos y análisis",
     "outcome": "verify",
-    "status": "pending",
-    "next_action": "Pruebas por fase"
+    "status": "partial",
+    "next_action": "6 pruebas aprobadas y flujo Cloud de notas verificado; auth por correo, análisis y WhatsApp pendientes"
   }
 ]
