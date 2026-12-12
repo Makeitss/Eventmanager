@@ -445,6 +445,7 @@ meter::-webkit-meter-optimum-value { background: var(--primary); }
 .line-card>div { display: flex; justify-content: space-between; align-items: center; }
 .line-icon { width: 44px; height: 44px; border-radius: 7px; background: var(--secondary); color: var(--primary); display: grid; place-items: center; }
 .offline-label { font-size: 9px; color: var(--muted-foreground); background: var(--muted); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; }
+.online-label { font-size: 9px; color: var(--primary-foreground); background: var(--primary); padding: 4px 8px; border-radius: 4px; }
 .line-card h2 { font-size: 15px; font-weight: 700; margin-top: 24px; }
 .line-card p { font-size: 12px; color: var(--muted-foreground); margin: 7px 0 25px; }
 .line-card dl>div { display: flex; justify-content: space-between; margin-bottom: 14px; font-size: 10px; }

@@ -20,6 +20,7 @@ import { Route as OportunidadesRouteImport } from './routes/oportunidades'
 import { Route as PipelineRouteImport } from './routes/pipeline'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SeguimientoRouteImport } from './routes/seguimiento'
+import { Route as ApiPublicWaIngestRouteImport } from './routes/api/public/wa-ingest'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -76,6 +77,11 @@ const SeguimientoRoute = SeguimientoRouteImport.update({
   path: '/seguimiento',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicWaIngestRoute = ApiPublicWaIngestRouteImport.update({
+  id: '/api/public/wa-ingest',
+  path: '/api/public/wa-ingest',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -89,6 +95,7 @@ export interface FileRoutesByFullPath {
   '/pipeline': typeof PipelineRoute
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
+  '/api/public/wa-ingest': typeof ApiPublicWaIngestRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -102,6 +109,7 @@ export interface FileRoutesByTo {
   '/pipeline': typeof PipelineRoute
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
+  '/api/public/wa-ingest': typeof ApiPublicWaIngestRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/pipeline': typeof PipelineRoute
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
+  '/api/public/wa-ingest': typeof ApiPublicWaIngestRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -131,6 +140,7 @@ export interface FileRouteTypes {
     | '/pipeline'
     | '/reset-password'
     | '/seguimiento'
+    | '/api/public/wa-ingest'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
     | '/pipeline'
     | '/reset-password'
     | '/seguimiento'
+    | '/api/public/wa-ingest'
   id:
     | '__root__'
     | '/'
@@ -157,6 +168,7 @@ export interface FileRouteTypes {
     | '/pipeline'
     | '/reset-password'
     | '/seguimiento'
+    | '/api/public/wa-ingest'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -171,6 +183,7 @@ export interface RootRouteChildren {
   PipelineRoute: typeof PipelineRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SeguimientoRoute: typeof SeguimientoRoute
+  ApiPublicWaIngestRoute: typeof ApiPublicWaIngestRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -252,6 +265,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeguimientoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/wa-ingest': {
+      id: '/api/public/wa-ingest'
+      path: '/api/public/wa-ingest'
+      fullPath: '/api/public/wa-ingest'
+      preLoaderRoute: typeof ApiPublicWaIngestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -267,6 +287,7 @@ const rootRouteChildren: RootRouteChildren = {
   PipelineRoute: PipelineRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SeguimientoRoute: SeguimientoRoute,
+  ApiPublicWaIngestRoute: ApiPublicWaIngestRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
