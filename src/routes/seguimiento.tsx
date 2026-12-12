@@ -1,4 +1,2 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { Customers } from '@/components/crm/views';
-import { pageHead } from '@/lib/crm/metadata';
-export const Route = createFileRoute('/seguimiento')({ head: () => pageHead('Seguimiento', 'Prioriza los clientes que necesitan seguimiento del equipo ALVAGARA.'), component: () => <Customers mode="seguimiento" /> });
+import { createFileRoute, redirect } from '@tanstack/react-router';
+export const Route = createFileRoute('/seguimiento')({ beforeLoad: () => { throw redirect({ to: '/app/seguimiento', statusCode: 301 }); } });

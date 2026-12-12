@@ -35,6 +35,10 @@ use the editor.
 - Show explicit fictional demo data when signed out and query Cloud only after verified profile initialization; demo mode must never send WhatsApp messages.
 - Route-specific CRM views share the workspace shell and auth context; shared metadata defines a unique title and description for each content route.
 
+- / is the public landing; the CRM lives under /app/* and legacy paths 301-redirect there, so public and private surfaces stay separate.
+- Public sign-up is disabled; access is invite-only and /unirme only stores contact requests (anon insert-only table).
+- Demo data shows only after an explicit toggle (localStorage flag) with a visible banner; signed-out /app shows a sign-in gate.
+
 ## WhatsApp bridge
 - The bridge lives in the private repo Makeitss/alvagara-whatsapp-bridge; the CRM talks to it only from server code (src/lib/bridge.*) using BRIDGE_URL/BRIDGE_API_KEY, so keys never reach the browser.
 - Bridge events land at /api/public/wa-ingest, verified by HMAC (BRIDGE_HMAC_SECRET, 5-min window); unsupported events return 501 so nothing is silently dropped.

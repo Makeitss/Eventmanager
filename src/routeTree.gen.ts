@@ -11,15 +11,27 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccesoRouteImport } from './routes/acceso'
+import { Route as BandejaRouteImport } from './routes/bandeja'
 import { Route as ClientesRouteImport } from './routes/clientes'
 import { Route as ConfiguracionRouteImport } from './routes/configuracion'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as EntrenamientoRouteImport } from './routes/entrenamiento'
+import { Route as EntrenamientoIaRouteImport } from './routes/entrenamiento-ia'
 import { Route as LineasRouteImport } from './routes/lineas'
 import { Route as OportunidadesRouteImport } from './routes/oportunidades'
 import { Route as PipelineRouteImport } from './routes/pipeline'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SeguimientoRouteImport } from './routes/seguimiento'
+import { Route as UnirmeRouteImport } from './routes/unirme'
+import { Route as AppIndexRouteImport } from './routes/app.index'
+import { Route as AppClientesRouteImport } from './routes/app.clientes'
+import { Route as AppConfiguracionRouteImport } from './routes/app.configuracion'
+import { Route as AppDashboardRouteImport } from './routes/app.dashboard'
+import { Route as AppEntrenamientoRouteImport } from './routes/app.entrenamiento'
+import { Route as AppLineasRouteImport } from './routes/app.lineas'
+import { Route as AppOportunidadesRouteImport } from './routes/app.oportunidades'
+import { Route as AppPipelineRouteImport } from './routes/app.pipeline'
+import { Route as AppSeguimientoRouteImport } from './routes/app.seguimiento'
 import { Route as ApiPublicWaIngestRouteImport } from './routes/api/public/wa-ingest'
 
 const IndexRoute = IndexRouteImport.update({
@@ -30,6 +42,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccesoRoute = AccesoRouteImport.update({
   id: '/acceso',
   path: '/acceso',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BandejaRoute = BandejaRouteImport.update({
+  id: '/bandeja',
+  path: '/bandeja',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ClientesRoute = ClientesRouteImport.update({
@@ -50,6 +67,11 @@ const DashboardRoute = DashboardRouteImport.update({
 const EntrenamientoRoute = EntrenamientoRouteImport.update({
   id: '/entrenamiento',
   path: '/entrenamiento',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EntrenamientoIaRoute = EntrenamientoIaRouteImport.update({
+  id: '/entrenamiento-ia',
+  path: '/entrenamiento-ia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LineasRoute = LineasRouteImport.update({
@@ -77,6 +99,56 @@ const SeguimientoRoute = SeguimientoRouteImport.update({
   path: '/seguimiento',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UnirmeRoute = UnirmeRouteImport.update({
+  id: '/unirme',
+  path: '/unirme',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppIndexRoute = AppIndexRouteImport.update({
+  id: '/app/',
+  path: '/app/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppClientesRoute = AppClientesRouteImport.update({
+  id: '/app/clientes',
+  path: '/app/clientes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppConfiguracionRoute = AppConfiguracionRouteImport.update({
+  id: '/app/configuracion',
+  path: '/app/configuracion',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppDashboardRoute = AppDashboardRouteImport.update({
+  id: '/app/dashboard',
+  path: '/app/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppEntrenamientoRoute = AppEntrenamientoRouteImport.update({
+  id: '/app/entrenamiento',
+  path: '/app/entrenamiento',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppLineasRoute = AppLineasRouteImport.update({
+  id: '/app/lineas',
+  path: '/app/lineas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppOportunidadesRoute = AppOportunidadesRouteImport.update({
+  id: '/app/oportunidades',
+  path: '/app/oportunidades',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppPipelineRoute = AppPipelineRouteImport.update({
+  id: '/app/pipeline',
+  path: '/app/pipeline',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppSeguimientoRoute = AppSeguimientoRouteImport.update({
+  id: '/app/seguimiento',
+  path: '/app/seguimiento',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicWaIngestRoute = ApiPublicWaIngestRouteImport.update({
   id: '/api/public/wa-ingest',
   path: '/api/public/wa-ingest',
@@ -86,44 +158,80 @@ const ApiPublicWaIngestRoute = ApiPublicWaIngestRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/acceso': typeof AccesoRoute
+  '/bandeja': typeof BandejaRoute
   '/clientes': typeof ClientesRoute
   '/configuracion': typeof ConfiguracionRoute
   '/dashboard': typeof DashboardRoute
   '/entrenamiento': typeof EntrenamientoRoute
+  '/entrenamiento-ia': typeof EntrenamientoIaRoute
   '/lineas': typeof LineasRoute
   '/oportunidades': typeof OportunidadesRoute
   '/pipeline': typeof PipelineRoute
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
+  '/unirme': typeof UnirmeRoute
+  '/app/clientes': typeof AppClientesRoute
+  '/app/configuracion': typeof AppConfiguracionRoute
+  '/app/dashboard': typeof AppDashboardRoute
+  '/app/entrenamiento': typeof AppEntrenamientoRoute
+  '/app/lineas': typeof AppLineasRoute
+  '/app/oportunidades': typeof AppOportunidadesRoute
+  '/app/pipeline': typeof AppPipelineRoute
+  '/app/seguimiento': typeof AppSeguimientoRoute
+  '/app/': typeof AppIndexRoute
   '/api/public/wa-ingest': typeof ApiPublicWaIngestRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/acceso': typeof AccesoRoute
+  '/bandeja': typeof BandejaRoute
   '/clientes': typeof ClientesRoute
   '/configuracion': typeof ConfiguracionRoute
   '/dashboard': typeof DashboardRoute
   '/entrenamiento': typeof EntrenamientoRoute
+  '/entrenamiento-ia': typeof EntrenamientoIaRoute
   '/lineas': typeof LineasRoute
   '/oportunidades': typeof OportunidadesRoute
   '/pipeline': typeof PipelineRoute
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
+  '/unirme': typeof UnirmeRoute
+  '/app/clientes': typeof AppClientesRoute
+  '/app/configuracion': typeof AppConfiguracionRoute
+  '/app/dashboard': typeof AppDashboardRoute
+  '/app/entrenamiento': typeof AppEntrenamientoRoute
+  '/app/lineas': typeof AppLineasRoute
+  '/app/oportunidades': typeof AppOportunidadesRoute
+  '/app/pipeline': typeof AppPipelineRoute
+  '/app/seguimiento': typeof AppSeguimientoRoute
+  '/app': typeof AppIndexRoute
   '/api/public/wa-ingest': typeof ApiPublicWaIngestRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/acceso': typeof AccesoRoute
+  '/bandeja': typeof BandejaRoute
   '/clientes': typeof ClientesRoute
   '/configuracion': typeof ConfiguracionRoute
   '/dashboard': typeof DashboardRoute
   '/entrenamiento': typeof EntrenamientoRoute
+  '/entrenamiento-ia': typeof EntrenamientoIaRoute
   '/lineas': typeof LineasRoute
   '/oportunidades': typeof OportunidadesRoute
   '/pipeline': typeof PipelineRoute
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
+  '/unirme': typeof UnirmeRoute
+  '/app/clientes': typeof AppClientesRoute
+  '/app/configuracion': typeof AppConfiguracionRoute
+  '/app/dashboard': typeof AppDashboardRoute
+  '/app/entrenamiento': typeof AppEntrenamientoRoute
+  '/app/lineas': typeof AppLineasRoute
+  '/app/oportunidades': typeof AppOportunidadesRoute
+  '/app/pipeline': typeof AppPipelineRoute
+  '/app/seguimiento': typeof AppSeguimientoRoute
+  '/app/': typeof AppIndexRoute
   '/api/public/wa-ingest': typeof ApiPublicWaIngestRoute
 }
 export interface FileRouteTypes {
@@ -131,58 +239,106 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/acceso'
+    | '/bandeja'
     | '/clientes'
     | '/configuracion'
     | '/dashboard'
     | '/entrenamiento'
+    | '/entrenamiento-ia'
     | '/lineas'
     | '/oportunidades'
     | '/pipeline'
     | '/reset-password'
     | '/seguimiento'
+    | '/unirme'
+    | '/app/clientes'
+    | '/app/configuracion'
+    | '/app/dashboard'
+    | '/app/entrenamiento'
+    | '/app/lineas'
+    | '/app/oportunidades'
+    | '/app/pipeline'
+    | '/app/seguimiento'
+    | '/app/'
     | '/api/public/wa-ingest'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/acceso'
+    | '/bandeja'
     | '/clientes'
     | '/configuracion'
     | '/dashboard'
     | '/entrenamiento'
+    | '/entrenamiento-ia'
     | '/lineas'
     | '/oportunidades'
     | '/pipeline'
     | '/reset-password'
     | '/seguimiento'
+    | '/unirme'
+    | '/app/clientes'
+    | '/app/configuracion'
+    | '/app/dashboard'
+    | '/app/entrenamiento'
+    | '/app/lineas'
+    | '/app/oportunidades'
+    | '/app/pipeline'
+    | '/app/seguimiento'
+    | '/app'
     | '/api/public/wa-ingest'
   id:
     | '__root__'
     | '/'
     | '/acceso'
+    | '/bandeja'
     | '/clientes'
     | '/configuracion'
     | '/dashboard'
     | '/entrenamiento'
+    | '/entrenamiento-ia'
     | '/lineas'
     | '/oportunidades'
     | '/pipeline'
     | '/reset-password'
     | '/seguimiento'
+    | '/unirme'
+    | '/app/clientes'
+    | '/app/configuracion'
+    | '/app/dashboard'
+    | '/app/entrenamiento'
+    | '/app/lineas'
+    | '/app/oportunidades'
+    | '/app/pipeline'
+    | '/app/seguimiento'
+    | '/app/'
     | '/api/public/wa-ingest'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccesoRoute: typeof AccesoRoute
+  BandejaRoute: typeof BandejaRoute
   ClientesRoute: typeof ClientesRoute
   ConfiguracionRoute: typeof ConfiguracionRoute
   DashboardRoute: typeof DashboardRoute
   EntrenamientoRoute: typeof EntrenamientoRoute
+  EntrenamientoIaRoute: typeof EntrenamientoIaRoute
   LineasRoute: typeof LineasRoute
   OportunidadesRoute: typeof OportunidadesRoute
   PipelineRoute: typeof PipelineRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SeguimientoRoute: typeof SeguimientoRoute
+  UnirmeRoute: typeof UnirmeRoute
+  AppClientesRoute: typeof AppClientesRoute
+  AppConfiguracionRoute: typeof AppConfiguracionRoute
+  AppDashboardRoute: typeof AppDashboardRoute
+  AppEntrenamientoRoute: typeof AppEntrenamientoRoute
+  AppLineasRoute: typeof AppLineasRoute
+  AppOportunidadesRoute: typeof AppOportunidadesRoute
+  AppPipelineRoute: typeof AppPipelineRoute
+  AppSeguimientoRoute: typeof AppSeguimientoRoute
+  AppIndexRoute: typeof AppIndexRoute
   ApiPublicWaIngestRoute: typeof ApiPublicWaIngestRoute
 }
 
@@ -200,6 +356,13 @@ declare module '@tanstack/react-router' {
       path: '/acceso'
       fullPath: '/acceso'
       preLoaderRoute: typeof AccesoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/bandeja': {
+      id: '/bandeja'
+      path: '/bandeja'
+      fullPath: '/bandeja'
+      preLoaderRoute: typeof BandejaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/clientes': {
@@ -228,6 +391,13 @@ declare module '@tanstack/react-router' {
       path: '/entrenamiento'
       fullPath: '/entrenamiento'
       preLoaderRoute: typeof EntrenamientoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/entrenamiento-ia': {
+      id: '/entrenamiento-ia'
+      path: '/entrenamiento-ia'
+      fullPath: '/entrenamiento-ia'
+      preLoaderRoute: typeof EntrenamientoIaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lineas': {
@@ -265,6 +435,76 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeguimientoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/unirme': {
+      id: '/unirme'
+      path: '/unirme'
+      fullPath: '/unirme'
+      preLoaderRoute: typeof UnirmeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/': {
+      id: '/app/'
+      path: '/app'
+      fullPath: '/app/'
+      preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/clientes': {
+      id: '/app/clientes'
+      path: '/app/clientes'
+      fullPath: '/app/clientes'
+      preLoaderRoute: typeof AppClientesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/configuracion': {
+      id: '/app/configuracion'
+      path: '/app/configuracion'
+      fullPath: '/app/configuracion'
+      preLoaderRoute: typeof AppConfiguracionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/dashboard': {
+      id: '/app/dashboard'
+      path: '/app/dashboard'
+      fullPath: '/app/dashboard'
+      preLoaderRoute: typeof AppDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/entrenamiento': {
+      id: '/app/entrenamiento'
+      path: '/app/entrenamiento'
+      fullPath: '/app/entrenamiento'
+      preLoaderRoute: typeof AppEntrenamientoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/lineas': {
+      id: '/app/lineas'
+      path: '/app/lineas'
+      fullPath: '/app/lineas'
+      preLoaderRoute: typeof AppLineasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/oportunidades': {
+      id: '/app/oportunidades'
+      path: '/app/oportunidades'
+      fullPath: '/app/oportunidades'
+      preLoaderRoute: typeof AppOportunidadesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/pipeline': {
+      id: '/app/pipeline'
+      path: '/app/pipeline'
+      fullPath: '/app/pipeline'
+      preLoaderRoute: typeof AppPipelineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/seguimiento': {
+      id: '/app/seguimiento'
+      path: '/app/seguimiento'
+      fullPath: '/app/seguimiento'
+      preLoaderRoute: typeof AppSeguimientoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/wa-ingest': {
       id: '/api/public/wa-ingest'
       path: '/api/public/wa-ingest'
@@ -278,15 +518,27 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccesoRoute: AccesoRoute,
+  BandejaRoute: BandejaRoute,
   ClientesRoute: ClientesRoute,
   ConfiguracionRoute: ConfiguracionRoute,
   DashboardRoute: DashboardRoute,
   EntrenamientoRoute: EntrenamientoRoute,
+  EntrenamientoIaRoute: EntrenamientoIaRoute,
   LineasRoute: LineasRoute,
   OportunidadesRoute: OportunidadesRoute,
   PipelineRoute: PipelineRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SeguimientoRoute: SeguimientoRoute,
+  UnirmeRoute: UnirmeRoute,
+  AppClientesRoute: AppClientesRoute,
+  AppConfiguracionRoute: AppConfiguracionRoute,
+  AppDashboardRoute: AppDashboardRoute,
+  AppEntrenamientoRoute: AppEntrenamientoRoute,
+  AppLineasRoute: AppLineasRoute,
+  AppOportunidadesRoute: AppOportunidadesRoute,
+  AppPipelineRoute: AppPipelineRoute,
+  AppSeguimientoRoute: AppSeguimientoRoute,
+  AppIndexRoute: AppIndexRoute,
   ApiPublicWaIngestRoute: ApiPublicWaIngestRoute,
 }
 export const routeTree = rootRouteImport

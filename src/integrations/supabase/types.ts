@@ -14,6 +14,37 @@ export type Database = {
   }
   public: {
     Tables: {
+      access_requests: {
+        Row: {
+          business: string
+          created_at: string
+          email: string
+          full_name: string
+          id: string
+          reviewed: boolean
+          whatsapp: string
+        }
+        ComputedFields: never
+        Insert: {
+          business: string
+          created_at?: string
+          email: string
+          full_name: string
+          id?: string
+          reviewed?: boolean
+          whatsapp: string
+        }
+        Update: {
+          business?: string
+          created_at?: string
+          email?: string
+          full_name?: string
+          id?: string
+          reviewed?: boolean
+          whatsapp?: string
+        }
+        Relationships: []
+      }
       ai_classifications: {
         Row: {
           at_last_t: string | null

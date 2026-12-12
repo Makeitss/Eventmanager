@@ -3,6 +3,10 @@
 - [ ] Completar Fase 1: invitaciones y asistente inicial, PWA, tema oscuro, 2FA y cierre remoto; verificar correo real.
 - [x] Puente en GitHub (Makeitss/alvagara-whatsapp-bridge) y pantalla Líneas con QR, estado y latidos.
 - [ ] Guardar dirección y claves del puente en el CRM (pendiente del usuario).
+- [x] Revisión 2 · bloque 1: página pública, "Unirme" con solicitud de contacto, registro cerrado, CRM en /app con redirecciones, demostración manual.
+- [x] Revisión 2 · bloque 7: menú lateral con scroll, campana sin punto falso, chat con scroll y copiloto plegable, 404 en español, /entrenamiento-ia.
+- [ ] Crear la cuenta principal alvagara@admin.com (esperando confirmar que ese correo recibe mensajes).
+- [ ] Revisión 2 · bloques 2–6 y 8: subusuarios por el admin, vista solo-bandeja del asesor, "Ver como", pantalla Equipo, centro de notificaciones, mejoras.
 - [ ] Fase 2: ingesta de mensajes, confirmaciones y llamadas, historial y analizador.
 - [ ] Bloques 2–7 del documento de revisión: copiloto con cuenta regresiva, entrenamiento, datos variados, lógica de oportunidades/seguimiento/dashboard/pipeline/clientes, configuración, producción.
 - [ ] Fase 3: bandeja de lectura, monitoreo y alertas completos.

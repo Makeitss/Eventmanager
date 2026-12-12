@@ -1,4 +1,2 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { Pipeline } from '@/components/crm/views';
-import { pageHead } from '@/lib/crm/metadata';
-export const Route = createFileRoute('/pipeline')({ head: () => pageHead('Pipeline de ventas', 'Consulta el embudo y las etapas de venta de tus clientes de ALVAGARA.'), component: Pipeline });
+import { createFileRoute, redirect } from '@tanstack/react-router';
+export const Route = createFileRoute('/pipeline')({ beforeLoad: () => { throw redirect({ to: '/app/pipeline', statusCode: 301 }); } });
