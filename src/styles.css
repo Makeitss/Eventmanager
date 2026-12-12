@@ -614,3 +614,26 @@ body { font-size: 14px; }
  .public-final::before { left: -345px; }.public-final::after { right: -365px; }
  .public-footer::before { right: -285px; }
 }
+
+/* Tactile violet depth: contact shadows first, soft elevation second. */
+.respondo-public {
+ --shadow-touch: 0 2px 3px color-mix(in oklab, var(--brand-900) 7%, transparent), 0 7px 16px -8px color-mix(in oklab, var(--brand-500) 24%, transparent);
+ --shadow-float: 0 2px 4px color-mix(in oklab, var(--brand-900) 4%, transparent), 0 12px 28px -12px color-mix(in oklab, var(--brand-600) 17%, transparent);
+ --shadow-showcase: 0 3px 6px color-mix(in oklab, var(--brand-900) 5%, transparent), 0 20px 44px -20px color-mix(in oklab, var(--brand-600) 23%, transparent);
+ --shadow-touch-hover: 0 3px 5px color-mix(in oklab, var(--brand-900) 8%, transparent), 0 10px 22px -10px color-mix(in oklab, var(--brand-500) 30%, transparent);
+ --shadow-on-night: 0 3px 8px color-mix(in oklab, var(--night) 28%, transparent), 0 20px 38px -20px color-mix(in oklab, var(--brand-900) 65%, transparent);
+ --shadow-soft: var(--shadow-float);
+}
+.respondo-public .respondo-primary { background-image: none; box-shadow: var(--shadow-touch); }
+.respondo-public .respondo-primary:hover { transform: translateY(-1px); box-shadow: var(--shadow-touch-hover); }
+.respondo-public .hero-actions>a:not(.respondo-primary) { box-shadow: var(--shadow-touch); }
+.respondo-public .public-nav { box-shadow: 0 4px 14px -10px color-mix(in oklab, var(--brand-700) 20%, transparent); }
+.respondo-public .hero-chat { box-shadow: var(--shadow-float); }
+.respondo-public .workspace-preview { box-shadow: var(--shadow-showcase); }
+.respondo-public .workspace-preview:hover { transform: translateY(-2px); }
+.respondo-public .preview-ai { box-shadow: var(--shadow-touch); }
+.respondo-public .team-panel { box-shadow: var(--shadow-on-night); }
+.respondo-public .mascot-hello,.respondo-public .public-final a { box-shadow: var(--shadow-touch); }
+.respondo-public .brand-stroke,.respondo-public main>section:not(.respondo-hero)::before,.respondo-public main>section:not(.respondo-hero)::after { box-shadow: 2px 5px 10px -6px color-mix(in oklab, var(--brand-400) 20%, transparent); }
+.dark .respondo-public { --shadow-float: var(--shadow-on-night); --shadow-showcase: var(--shadow-on-night); }
+@media(prefers-reduced-motion:reduce) { .respondo-public .workspace-preview:hover,.respondo-public .respondo-primary:hover { transform: none; } }
