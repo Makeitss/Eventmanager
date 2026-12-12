@@ -1,4 +1,5 @@
 # CRM ALVAGARA
+- [x] Identidad visual Respondo: logos y Respi, página pública, tema claro/oscuro y presentación del CRM, sin cambiar funciones.
 - [x] Fundación inicial: diseño, navegación, acceso por correo, perfiles, roles, 31 tablas, RLS probado y 40 conversaciones ficticias.
 - [ ] Completar Fase 1: invitaciones y asistente inicial, PWA, tema oscuro, 2FA y cierre remoto; verificar correo real.
 - [x] Puente en GitHub (Makeitss/alvagara-whatsapp-bridge) y pantalla Líneas con QR, estado y latidos.

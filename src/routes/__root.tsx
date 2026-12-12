@@ -84,17 +84,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "ALVAGARA CRM" },
+      { title: "respondo · CRM de WhatsApp" },
       { name: "description", content: "Gestión de conversaciones y clientes de WhatsApp para el equipo ALVAGARA." },
-      { name: "author", content: "ALVAGARA" },
-      { property: "og:title", content: "ALVAGARA CRM" },
+      { name: "author", content: "respondo" },
+      { property: "og:title", content: "respondo · CRM de WhatsApp" },
       { property: "og:description", content: "Gestión de conversaciones y clientes de WhatsApp para el equipo ALVAGARA." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       
     ],
     links: [
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Inter:wght@400;500;600;700&display=swap" },
       {
         rel: "stylesheet",
         href: appCss,
