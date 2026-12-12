@@ -570,3 +570,16 @@ body { font-size: 14px; }
 .respi-introduction .mascot-hello { top: 22px; right: -70px; background: var(--brand-200); color: var(--brand-800); border: 1px solid var(--brand-300); box-shadow: var(--shadow-soft); }
 @media(max-width:900px) and (min-width:601px) { .respi-introduction .mascot-hello { right: -40px; top: 14px; } }
 @media(max-width:600px) { .respondo-hero { padding-bottom: 36px; }.respi-introduction { padding: 24px 16px 32px; }.respi-introduction .mascot-hello { top: 12px; right: -48px; } }
+
+/* Abstract conversation trails frame the brand without crossing the content. */
+.respondo-hero { isolation: isolate; overflow: hidden; }
+.brand-line-art { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.brand-stroke { position: absolute; display: block; border: 2px solid var(--brand-300); }
+.brand-stroke-left { width: 25%; height: 70%; top: -20%; left: -7%; border-radius: 35% 65% 72% 28% / 40% 32% 68% 60%; transform: rotate(-24deg); }
+.brand-stroke-left::after { content: ''; position: absolute; width: 120%; height: 72%; top: 105%; left: -16%; border: 2px solid var(--brand-200); border-radius: 60% 40% 32% 68% / 55% 65% 35% 45%; transform: rotate(30deg); }
+.brand-stroke-right { width: 26%; height: 64%; top: 24%; right: -10%; border-radius: 65% 35% 55% 45% / 38% 65% 35% 62%; transform: rotate(27deg); }
+.brand-stroke-right::before { content: ''; position: absolute; width: 85%; height: 76%; top: -80%; right: 32%; border: 2px solid var(--brand-200); border-radius: 40% 60% 65% 35% / 65% 45% 55% 35%; transform: rotate(-32deg); }
+.brand-stroke-corner { width: 14%; height: 28%; bottom: -20%; left: 24%; border-color: var(--brand-100); border-radius: 65% 35% 70% 30% / 40% 65% 35% 60%; transform: rotate(-18deg); }
+.dark .brand-stroke { border-color: var(--brand-600); }.dark .brand-stroke-left::after,.dark .brand-stroke-right::before { border-color: var(--night-border); }.dark .brand-stroke-corner { border-color: var(--night-border); }
+@media(max-width:900px) { .brand-stroke-left { left: -17%; width: 30%; }.brand-stroke-right { right: -22%; width: 34%; }.brand-stroke-corner { display: none; } }
+@media(max-width:600px) { .brand-line-art { mask-image: linear-gradient(to right, var(--foreground), transparent 14%, transparent 86%, var(--foreground)); }.brand-stroke { border-width: 1.5px; }.brand-stroke-left { width: 46%; left: -37%; height: 48%; top: -10%; }.brand-stroke-left::after { left: -14%; top: 135%; }.brand-stroke-right { width: 45%; right: -37%; height: 45%; top: 45%; }.brand-stroke-right::before { right: 8%; top: -110%; } }
