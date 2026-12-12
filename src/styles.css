@@ -534,3 +534,4 @@ meter::-webkit-meter-optimum-value { background: var(--primary); }
 .auth-page { overflow-y: auto; }
 @media(max-width:900px) { .landing-steps { grid-template-columns: 1fr 1fr; } .landing-two { grid-template-columns: 1fr; } .landing-nav nav { display: none; } }
 @media(max-width:520px) { .landing-steps { grid-template-columns: 1fr; } .landing-nav { padding: 12px 16px; } .landing-nav .landing-cta a:first-child { display: none; } }
+.role-tag { display: inline-block; margin-left: 6px; font-style: normal; font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 99px; background: var(--primary); color: var(--primary-foreground); vertical-align: middle; }

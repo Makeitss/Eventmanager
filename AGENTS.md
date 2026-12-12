@@ -38,6 +38,7 @@ use the editor.
 - / is the public landing; the CRM lives under /app/* and legacy paths 301-redirect there, so public and private surfaces stay separate.
 - Public sign-up is disabled; access is invite-only and /unirme only stores contact requests (anon insert-only table).
 - Sign-in accepts a username mapped to <username>@alvagara.local (no real inbox), so password recovery by email does not work for those accounts.
+- Non-admin roles see only /app (inbox); the shell renders "No tienes acceso" for other /app routes, while RLS limits rows to their lines.
 - Demo data shows only after an explicit toggle (localStorage flag) with a visible banner; signed-out /app shows a sign-in gate.
 
 ## WhatsApp bridge
