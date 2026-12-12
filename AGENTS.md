@@ -34,3 +34,8 @@ use the editor.
 - Keep browser data access on the generated Cloud client with RLS; roles and line membership are server-controlled to prevent privilege escalation.
 - Show explicit fictional demo data when signed out and query Cloud only after verified profile initialization; demo mode must never send WhatsApp messages.
 - Route-specific CRM views share the workspace shell and auth context; shared metadata defines a unique title and description for each content route.
+
+## WhatsApp bridge
+- The bridge lives in the private repo Makeitss/alvagara-whatsapp-bridge; the CRM talks to it only from server code (src/lib/bridge.*) using BRIDGE_URL/BRIDGE_API_KEY, so keys never reach the browser.
+- Bridge events land at /api/public/wa-ingest, verified by HMAC (BRIDGE_HMAC_SECRET, 5-min window); unsupported events return 501 so nothing is silently dropped.
+- A CRM line maps to a bridge line id via bridge_session_id, else the advisor's first name in lowercase.

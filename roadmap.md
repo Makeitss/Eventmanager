@@ -1,7 +1,10 @@
 # CRM ALVAGARA
 - [x] Fundación inicial: diseño, navegación, acceso por correo, perfiles, roles, 31 tablas, RLS probado y 40 conversaciones ficticias.
 - [ ] Completar Fase 1: invitaciones y asistente inicial, PWA, tema oscuro, 2FA y cierre remoto; verificar correo real.
-- [ ] Fase 2: líneas, ingesta, puente, historial y analizador.
+- [x] Puente en GitHub (Makeitss/alvagara-whatsapp-bridge) y pantalla Líneas con QR, estado y latidos.
+- [ ] Guardar dirección y claves del puente en el CRM (pendiente del usuario).
+- [ ] Fase 2: ingesta de mensajes, confirmaciones y llamadas, historial y analizador.
+- [ ] Bloques 2–7 del documento de revisión: copiloto con cuenta regresiva, entrenamiento, datos variados, lógica de oportunidades/seguimiento/dashboard/pipeline/clientes, configuración, producción.
 - [ ] Fase 3: bandeja de lectura, monitoreo y alertas completos.
 - [ ] Fase 4: envío manual y guardarraíles.
 - [ ] Fase 5: copiloto, temporizador y envío seguro.
