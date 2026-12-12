@@ -31,6 +31,7 @@ use the editor.
 
 ## CRM architecture
 - Keep visual branding, mascot states and the persisted theme in shared presentation components; never let mascot animation or public mockups trigger CRM actions.
+- Apply product branding to presentation and metadata only; preserve organization names, account identifiers and customer messages to avoid changing business data.
 - Keep the TanStack Start file router and pinned framework versions; source React Router and Deno edge functions are adapted to native routes and server functions to match the managed runtime.
 - Keep browser data access on the generated Cloud client with RLS; roles and line membership are server-controlled to prevent privilege escalation.
 - Show explicit fictional demo data when signed out and query Cloud only after verified profile initialization; demo mode must never send WhatsApp messages.

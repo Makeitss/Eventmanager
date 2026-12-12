@@ -85,10 +85,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "respondo · CRM de WhatsApp" },
-      { name: "description", content: "Gestión de conversaciones y clientes de WhatsApp para el equipo ALVAGARA." },
+      { name: "description", content: "Gestión de conversaciones y clientes de WhatsApp para el equipo respondo." },
       { name: "author", content: "respondo" },
       { property: "og:title", content: "respondo · CRM de WhatsApp" },
-      { property: "og:description", content: "Gestión de conversaciones y clientes de WhatsApp para el equipo ALVAGARA." },
+      { property: "og:description", content: "Gestión de conversaciones y clientes de WhatsApp para el equipo respondo." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       
