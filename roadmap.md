@@ -2,7 +2,7 @@
 ## Solicitud actual
 - [x] Aplicar y verificar exactamente el SQL adjunto, sin modificar el diseño ni el código de la aplicación.
 - [x] Revisar la versión disponible: páginas públicas y acceso sin errores, pruebas existentes aprobadas y compilación automática correcta.
-- [ ] Revisar y publicar los nuevos cambios de oficinadebobby/respondo: bloqueado porque main aún contiene 0e6a353, la versión del 12 de diciembre ya publicada; pendiente identificar y recibir el commit nuevo.
+- [ ] Publicar el código nuevo que ya está en main de este repositorio, sin reescribirlo.
 
 ## Desarrollo del CRM
 - [x] Identidad reforzada: logo protagonista, lenguaje de conversaciones y marca coherente en páginas públicas, acceso y CRM.
