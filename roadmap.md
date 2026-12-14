@@ -1,4 +1,10 @@
 # respondo · CRM ALVAGARA
+## Solicitud actual
+- [x] Aplicar y verificar exactamente el SQL adjunto, sin modificar el diseño ni el código de la aplicación.
+- [x] Revisar la versión disponible: páginas públicas y acceso sin errores, pruebas existentes aprobadas y compilación automática correcta.
+- [ ] Revisar y publicar los nuevos cambios de oficinadebobby/respondo: bloqueado porque main aún contiene 0e6a353, la versión del 12 de diciembre ya publicada; pendiente identificar y recibir el commit nuevo.
+
+## Desarrollo del CRM
 - [x] Identidad reforzada: logo protagonista, lenguaje de conversaciones y marca coherente en páginas públicas, acceso y CRM.
 - [x] Identidad visual Respondo: logos y Respi, página pública, tema claro/oscuro y presentación del CRM, sin cambiar funciones.
 - [x] Fundación inicial: diseño, navegación, acceso por correo, perfiles, roles, 31 tablas, RLS probado y 40 conversaciones ficticias.
