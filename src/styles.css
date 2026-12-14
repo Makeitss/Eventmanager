@@ -792,3 +792,15 @@ body { font-size: 14px; }
 .client-served .mini-avatar { background: var(--card); }
 .client-filters { scroll-margin-top: 84px; }.client-grid.is-loading { opacity: .55; }
 .client-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin: 22px 0 10px; font-size: 13px; }.client-pages label { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Panel del cliente y consejos de Respi */
+.client-column.details-closed { display: none; }.client-panel-header button { width: 36px; height: 36px; }
+.draft-alert>span { flex: 1; min-width: 0; }.draft-alert>button { flex: none; width: 32px; height: 32px; margin: -4px -4px -4px 0; }.draft-silent-actions { margin-top: 8px; }
+.ask-wrap { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 210px; max-height: 75%; margin-bottom: 12px; }.ask-wrap~.composer { display: none; }.ask-wrap .draft-ask { flex: none; }
+.ask-respi { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin: 10px 14px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--secondary); font-size: 13px; overflow: hidden; }
+.ask-respi>header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; flex: none; }.ask-respi>header>div { flex: 1; }.ask-respi>header>.respi { width: 34px; height: 36px; margin: 0; flex: none; }.ask-respi>header small { display: block; font-size: 11px; color: var(--muted-foreground); }
+.ask-talk { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0 12px 10px; line-height: 1.5; }.ask-ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask-turn { display: grid; gap: 8px; padding: 8px 0; }.ask-turn p { white-space: pre-wrap; overflow-wrap: anywhere; }.ask-turn small { color: var(--muted-foreground); }.ask-question { font-weight: 700; color: var(--primary); }
+.ask-turn blockquote { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.ask-respi>form { display: flex; gap: 8px; flex: none; padding: 10px 12px; border-top: 1px solid var(--border); }.ask-respi>form>input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); }
+.ask-source { display: inline-flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; color: var(--primary); font-size: 12px; text-decoration: underline; overflow-wrap: anywhere; }.ask-source svg { flex: none; }.ask-web { justify-self: start; }

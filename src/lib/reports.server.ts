@@ -66,7 +66,7 @@ export async function dashboard(s: Session, range: RangeInput): Promise<Dashboar
       return q.order('t').order('id').range(from, to);
     }),
     readAll(MAX_CHATS, (from, to) => {
-      let q = s.mine.from('ai_drafts').select('status').gte('created_at', period.start).lt('created_at', period.end);
+      let q = s.mine.from('ai_drafts').select('status,body').gte('created_at', period.start).lt('created_at', period.end);
       if (range.lineId) q = q.eq('line_id', range.lineId);
       return q.order('created_at').order('id').range(from, to);
     }),
@@ -81,10 +81,12 @@ export async function dashboard(s: Session, range: RangeInput): Promise<Dashboar
     human: m.from_me && !m.is_auto && m.source !== 'ai_auto_sent' && !['call_log', 'revoked', 'ciphertext'].includes(m.type),
   }));
   const status = (name: string) => drafts.rows.filter((d) => d.status === name).length;
+  // Quitar el aviso de «Respi no contesta» no es descartar un borrador.
+  const notices = drafts.rows.filter((d) => d.status === 'discarded' && !d.body).length;
   return {
     report: buildReport(chats, sent, lines.filter((l) => !range.lineId || l.id === range.lineId).map((l) => l.id), period.start, period.end),
     partial: read.partial || messages.partial || drafts.partial,
-    drafts: { approved: status('sent'), edited: status('sent_edited'), auto: status('auto_sent'), silent: status('blocked'), discarded: status('discarded') },
+    drafts: { approved: status('sent'), edited: status('sent_edited'), auto: status('auto_sent'), silent: status('blocked') + notices, discarded: status('discarded') - notices },
   };
 }
 

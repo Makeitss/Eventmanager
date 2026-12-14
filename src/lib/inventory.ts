@@ -229,3 +229,7 @@ export function quoteProblem(reply: string, products: ProductData[], inventory: 
   }
   return null;
 }
+/** Texto para el asesor: el precio va siempre con el nombre completo de su producto, así no hay duda de cuál es. */
+export const spelled = (text: string, products: ProductData[]) => text.replace(TAG, (_, n: string, at: number) => { const p = products[Number(n) - 1]; if (!p || !canQuote(p)) return ''; return text.slice(0, at).toLowerCase().trimEnd().endsWith(p.name.toLowerCase()) ? ` (${cop(p.price!)})` : ` (${p.name}: ${cop(p.price!)})`; });
+/** Quita las etiquetas de precio si la frase se entiende sin ellas. */
+export const unpriced = (text: string) => (/(?:\b(?:cuestan?|valen?|sale|a|en|por|de|es|son|desde)|:)\s*\[\s*P\s*\d+\s*\]/i.test(text) ? null : withoutTags(text).replace(/ +([.,;:?!)])/g, '$1').replace(/ {2,}/g, ' ').trim());

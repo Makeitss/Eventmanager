@@ -39,6 +39,12 @@ export const itemInput = z.object({ id });
 export const testInput = z.object({ advisorId, messages: z.array(z.object({ out: z.boolean(), body: text(1500).min(1) })).min(1).max(30) });
 
 export const suggestInput = z.object({ conversationId: id, instruction: text(300).default('') });
+/** Pregunta del asesor a Respi. `before`: lo que ya hablaron, para poder seguir el hilo. */
+const advice = z.object({ question: text(300), advice: text(3000), message: text(2000), note: text(300), sources: z.array(z.object({ title: text(200), url: text(600) })).max(3) });
+export type Advice = z.infer<typeof advice>;
+export const adviceInput = z.object({ conversationId: id, question: text(300).min(3, 'Escribe tu pregunta'), before: z.array(advice).max(6), web: z.boolean() });
+/** El asesor pide buscar un dato en internet. «¿Qué busca el cliente?» no cuenta. */
+export const RESEARCH = /\binvest[ií]g|\baver[ií]gu|\bgoogle|\b(?:en|por) (?:la )?(?:internet|web)\b|\bb[uú]sca(?:lo|la|me|r|lo en)\b/i;
 export const sendDraftInput = z.object({ draftId: id, text: z.string().trim().min(1, 'El borrador está vacío').max(MAX_TEXT) });
 export const draftIdInput = z.object({ draftId: id });
 export const chatAiInput = z.object({ conversationId: id, on: z.boolean() });
@@ -48,7 +54,7 @@ export const discardInput = z.object({ draftId: id, reason: text(300).default(''
 
 export type KnowledgeInput = z.infer<typeof knowledgeInput>;
 export type ExampleInput = z.infer<typeof exampleInput>;
-/** `silent`: Respi no sabe la respuesta y prefiere no contestar; `reply` viene vacío. */
+/** Siempre trae un texto. Si falta un dato, `needsHuman` es true y `reason` dice qué confirmar: nunca sale solo. */
 export interface Reply { reply: string; silent: boolean; needsHuman: boolean; reason: string; nextStep: string; missing: string[]; sources: string[] }
 export interface TrainingProfile extends Behaviour { id: string; advisorId: string | null; keys: Record<Provider, boolean> }
 export interface TrainingData {

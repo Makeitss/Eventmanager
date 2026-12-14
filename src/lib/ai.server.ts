@@ -4,9 +4,9 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { TYPE_LABEL } from './analysis/rules';
-import { behaviour, DEFAULT_MODEL, MODELS, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData } from './ai';
+import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice } from './ai';
 import { AiError, testKey } from './ai-providers.server';
-import { decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
+import { advise, investigate, decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
 import { listProducts } from './inventory.server';
 import { sendMessage } from './send.server';
 import type { SendResult } from './send';
@@ -164,8 +164,7 @@ export async function latestMessage(db: Client, conversationId: string) {
   return r.data?.[0]?.id ?? null;
 }
 
-/** Redacta y guarda el borrador de un chat. `countdown`: segundos para enviarse solo, o null si espera a una persona. */
-export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null }) {
+async function readChat(db: Client, conversationId: string) {
   const c = await db.from('conversations').select('id,org_id,line_id,assigned_to,stage,models,products,contacts(display_name,phone,cities,do_not_contact),whatsapp_lines(advisor_id)').eq('id', conversationId).single();
   check(c.error);
   const chat = c.data!;
@@ -175,7 +174,16 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   const turns: Turn[] = rows.filter((x) => !(x.from_me && x.ack === -1)).reverse().map((x) => ({ out: x.from_me, body: x.body || (TYPE_LABEL[x.type] ?? '[adjunto]') }));
   if (!turns.length) throw new AiError('Este chat todavía no tiene mensajes.');
   const name = chat.contacts?.display_name ?? '';
+  const customer = {
+    name: /\d{5}/.test(name) ? '' : name.split(/\s+/)[0] ?? '', city: chat.contacts?.cities?.[0] ?? '', stage: chat.stage, interest: (chat.models?.length ? chat.models : chat.products ?? []).join(', '),
+  };
   const advisor = chat.assigned_to ?? chat.whatsapp_lines?.advisor_id ?? null;
+  return { chat, rows, turns, advisor, customer };
+}
+
+/** Redacta y guarda el borrador de un chat. `countdown`: segundos para enviarse solo, o null si espera a una persona. */
+export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null }) {
+  const { chat, rows, turns, advisor, customer } = await readChat(db, conversationId);
   // Si lo último es una foto o un audio sin texto, Respi no puede saber qué dice.
   const unread = rows.slice(0, Math.max(0, rows.findIndex((x) => x.from_me) === -1 ? rows.length : rows.findIndex((x) => x.from_me)));
   const media = unread.find((x) => !x.body);
@@ -186,10 +194,8 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
     return null;
   };
   if (chat.contacts?.do_not_contact) { if (o.userId) throw new AiError('Este cliente pidió no ser contactado.'); return blocked('Este cliente pidió no ser contactado.'); }
-  if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`);
-  const { result, ...w } = await write(db, chat.org_id, advisor, turns, {
-    name: /\d{5}/.test(name) ? '' : name.split(/\s+/)[0] ?? '', city: chat.contacts?.cities?.[0] ?? '', stage: chat.stage, interest: (chat.models?.length ? chat.models : chat.products ?? []).join(', '),
-  }, o.instruction, await listProducts(db, chat.org_id));
+  if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`, { siguiente_mejor_accion: 'Ábrelo en el WhatsApp de la línea. Si me cuentas qué dice con «Pedir consejo», te ayudo a responderle.' });
+  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await listProducts(db, chat.org_id));
   if ((await latestMessage(db, conversationId)) !== rows[0]!.id) { if (o.userId) throw new AiError('Llegó un mensaje nuevo mientras se redactaba. Pide el borrador otra vez.'); return null; }
   const guidance = { siguiente_mejor_accion: result.nextStep, datos_que_faltan: result.missing };
   if (result.silent) return blocked(result.reason, guidance);
@@ -213,6 +219,12 @@ async function visibleChat(s: Session, conversationId: string) {
 export async function suggest(s: Session, conversationId: string, instruction: string) {
   await visibleChat(s, conversationId);
   return draftFor(s.admin, conversationId, { userId: s.userId, instruction, countdown: null });
+}
+/** Consejo para el asesor sobre este chat. No guarda ni envía nada. */
+export async function advice(s: Session, conversationId: string, question: string, before: Advice[], web = false) {
+  await visibleChat(s, conversationId);
+  const { chat, turns, advisor, customer } = await readChat(s.admin, conversationId);
+  return (web || RESEARCH.test(question) ? investigate : advise)(s.admin, chat.org_id, advisor, turns, customer, question, before, await listProducts(s.admin, chat.org_id));
 }
 /** Pausa o reactiva a Respi en un chat. */
 export async function setChatAi(s: Session, conversationId: string, on: boolean) {
@@ -281,6 +293,11 @@ export async function deliver(db: Client, reader: Client, userId: string | null,
 }
 
 export async function discardDraft(s: Session, draftId: string, reason: string) {
+  await actor(s);
+  // El aviso de «Respi no contesta» también se puede quitar: no tiene texto que aprender.
+  const notice = await s.mine.from('ai_drafts').select('id').eq('id', draftId).eq('status', 'blocked').maybeSingle();
+  check(notice.error);
+  if (notice.data) { check((await s.admin.from('ai_drafts').update({ status: 'discarded', resolved_by: s.userId, resolved_at: new Date().toISOString() }).eq('id', draftId).eq('status', 'blocked')).error); return null; }
   const draft = await liveDraft(s, draftId);
   const r = await s.admin.from('ai_drafts').update({ status: 'discarded', resolved_by: s.userId, resolved_at: new Date().toISOString() }).eq('id', draft.id).eq('status', 'pending').select('id');
   check(r.error);

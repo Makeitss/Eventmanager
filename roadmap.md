@@ -14,7 +14,8 @@
 - [x] Dashboard, avisos, exportes, datos personales y registro de actividad.
 - [x] Pipeline con pronóstico, tasa de cierre, próximo paso y ventas detenidas; llamadas: hacerlas, registrarlas y analizarlas.
 - [x] Clientes en tarjetas: quién atendió a cada uno, ficha editable por páginas y con descarga de toda la base.
-- [x] Respi da precios exactos del inventario; si el producto no está, no contesta.
+- [x] Respi da precios exactos del inventario; si no está, propone qué decir sin inventar la cifra.
+- [x] Respi siempre le propone al asesor qué decir y cómo; consejos a pedido, investigación de fichas técnicas en internet con su fuente, avisos que se quitan y panel del cliente ocultable.
 - [ ] Publicar: base, código, puente y línea de prueba (`docs/PUESTA_EN_MARCHA.md`).
 - [ ] Ejecutar las 5 pruebas de permisos contra la base real.
 - [ ] Después: adjuntos, avisos con la página cerrada, clasificación con IA, pedidos y garantías, doble factor.

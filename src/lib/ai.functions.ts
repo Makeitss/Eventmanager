@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { autoInput, chatAiInput, discardInput, draftIdInput, exampleInput, itemInput, keyInput, knowledgeInput, profileInput, sendDraftInput, suggestInput, testInput } from './ai';
+import { adviceInput, autoInput, chatAiInput, discardInput, draftIdInput, exampleInput, itemInput, keyInput, knowledgeInput, profileInput, sendDraftInput, suggestInput, testInput } from './ai';
 import type { Result } from './commerce';
 
 type Server = typeof import('./ai.server');
@@ -37,6 +37,8 @@ export const testTraining = createServerFn({ method: 'POST' }).middleware([requi
 
 export const suggestReply = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => suggestInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.suggest(s, data.conversationId, data.instruction)));
+export const askRespi = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => adviceInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.advice(s, data.conversationId, data.question, data.before, data.web)));
 export const sendAiDraft = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => sendDraftInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.sendDraft(s, data.draftId, data.text)));
 export const discardAiDraft = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availability, guessMapping, matchProducts, money, parseCsv, quote, quoteProblem, tableToProducts, unconfirmedStock, type ProductData } from '@/lib/inventory';
+import { availability, guessMapping, matchProducts, money, parseCsv, quote, quoteProblem, spelled, tableToProducts, unconfirmedStock, unpriced, type ProductData } from '@/lib/inventory';
 
 const p = (name: string, details = '', category = ''): ProductData => ({ name, category, price: 1, otherPrices: '', available: true, stock: null, details });
 
@@ -68,5 +68,17 @@ describe('precios en la respuesta de Respi', () => {
     expect(problem('El iPhone 14 de 128GB está en [P6].')).not.toBeNull();
     expect(problem('Los AirPods Pro 2 están en [P7].')).not.toBeNull();
     expect(problem('El iPhone 17 está en [P20].')).not.toBeNull();
+  });
+});
+
+describe('precios en un consejo para el asesor', () => {
+  const list = [{ ...p('iPhone 16 Pro 256GB'), price: 4_800_000 }];
+  it('escribe el producto completo junto a su precio', () => {
+    expect(spelled('¿Vale la pena el 16 Pro [P1] para él?', list)).toBe('¿Vale la pena el 16 Pro (iPhone 16 Pro 256GB: $4.800.000) para él?');
+    expect(spelled('El otro [P7] no', list)).toBe('El otro no');
+  });
+  it('quita la etiqueta solo si la frase se entiende sin ella', () => {
+    expect(unpriced('Veo si el 16 Pro [P1] te compensa, o no [P1].')).toBe('Veo si el 16 Pro te compensa, o no.');
+    expect(unpriced('El 16 Pro cuesta [P1].')).toBeNull(); expect(unpriced('Te queda en [P1]')).toBeNull();
   });
 });
