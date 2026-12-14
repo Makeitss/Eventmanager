@@ -34,7 +34,7 @@ export async function trainer(s: Session) {
 }
 
 // ---------- Entrenamiento ----------
-async function ensureProfile(s: Session, org: string, advisorId: string | null): Promise<Profile> {
+export async function ensureProfile(s: Session, org: string, advisorId: string | null): Promise<Profile> {
   const found = await findProfile(s.admin, org, advisorId);
   if (found) return found;
   let name = 'General';

@@ -74,6 +74,7 @@ use the editor.
 - Advice for the advisor (advise in ai-writer.server.ts) is never stored or sent; its suggested message passes the same checks and only fills the text box.
 - Respi lives in the side panel of the inbox (tabs Respi / Cliente), never over the text box; when the panel is not visible, RespiStatus next to the text box must keep showing the automatic-send countdown.
 - The advisor can ask Respi to look up a technical spec on the internet (investigate + research.server.ts: Groq browser_search, then Wikipedia). Only product and detail leave the CRM, never chat text. The quoted evidence must appear in the opened page (cited), the source link is always shown, and prices, stock or policies are never researched. Automatic replies do not use it.
+- /app/analisis is admin only (adminOnly in insights.server.ts). Every figure is computed in src/lib/insights.ts and the AI only explains it: figures it did not receive are rejected, and customers reach it as [C1] tags that the UI turns into names. It never receives messages or customer names. Its Groq key is stored encrypted next to the others as `informes`.
 - Emails, phones, ids and cards are redacted before calling a provider.
 
 ## Reports, alerts and personal data

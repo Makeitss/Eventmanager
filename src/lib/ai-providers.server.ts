@@ -36,14 +36,14 @@ export async function testKey(provider: Provider, key: string) {
 }
 
 const completion = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1), usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish() });
-export interface Ask<T> { system: string; user: string; schema: object; shape: z.ZodType<T>; maxTokens: number; temperature?: number }
+export interface Ask<T> { system: string; user: string; schema: object; shape: z.ZodType<T>; maxTokens: number; temperature?: number; /** Otro orden de modelos, para no gastar el cupo de los demás. */ models?: string[] }
 export interface Answer<T> { data: T; model: string; tokensIn: number; tokensOut: number }
 
 export async function ask<T>(keys: Keys, first: string, q: Ask<T>): Promise<Answer<T>> {
   if (!keys.groq && !keys.nvidia) throw new AiError('Falta conectar la IA. Un administrador debe poner una clave en Entrenamiento IA.');
   const problems = new Set<string>();
   let soonest = Infinity;
-  for (const model of chain(first)) {
+  for (const model of q.models ?? chain(first)) {
     const provider = providerOf(model);
     const key = keys[provider];
     if (!key) continue;
@@ -58,7 +58,7 @@ export async function ask<T>(keys: Keys, first: string, q: Ask<T>): Promise<Answ
         body: JSON.stringify({
           model, temperature: q.temperature ?? 0.4, messages: [{ role: 'system', content: q.system }, { role: 'user', content: q.user }],
           response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: q.schema } },
-          ...(provider === 'nvidia' ? { max_tokens: q.maxTokens, chat_template_kwargs: { enable_thinking: false } } : { max_completion_tokens: q.maxTokens, ...(model.startsWith('openai/') ? { reasoning_effort: 'low' } : {}) }),
+          ...(provider === 'nvidia' ? { max_tokens: q.maxTokens, chat_template_kwargs: { enable_thinking: false } } : { max_completion_tokens: q.maxTokens, ...(model.startsWith('openai/') ? { reasoning_effort: 'low' } : model.startsWith('qwen/') ? { reasoning_effort: 'none' } : {}) }),
         }),
       });
       // Del error solo se usa el código: el cuerpo puede repetir el mensaje del cliente.

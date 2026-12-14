@@ -13,7 +13,7 @@ const MAX_CHATS = 5000;
 const MAX_MESSAGES = 30_000;
 interface Page<T> { data: T[] | null; error: { message: string } | null }
 /** La base entrega máximo 1.000 filas por consulta. `partial` avisa si se llegó al tope: nunca se recorta en silencio. */
-async function readAll<T>(max: number, page: (from: number, to: number) => PromiseLike<Page<T>>): Promise<{ rows: T[]; partial: boolean }> {
+export async function readAll<T>(max: number, page: (from: number, to: number) => PromiseLike<Page<T>>): Promise<{ rows: T[]; partial: boolean }> {
   const rows: T[] = [];
   for (let from = 0; from < max; from += PAGE) {
     const r = await page(from, from + PAGE - 1);

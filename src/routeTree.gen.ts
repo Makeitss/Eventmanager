@@ -24,6 +24,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SeguimientoRouteImport } from './routes/seguimiento'
 import { Route as UnirmeRouteImport } from './routes/unirme'
 import { Route as AppIndexRouteImport } from './routes/app.index'
+import { Route as AppAnalisisRouteImport } from './routes/app.analisis'
 import { Route as AppClientesRouteImport } from './routes/app.clientes'
 import { Route as AppConfiguracionRouteImport } from './routes/app.configuracion'
 import { Route as AppDashboardRouteImport } from './routes/app.dashboard'
@@ -110,6 +111,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/app/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAnalisisRoute = AppAnalisisRouteImport.update({
+  id: '/app/analisis',
+  path: '/app/analisis',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppClientesRoute = AppClientesRouteImport.update({
   id: '/app/clientes',
   path: '/app/clientes',
@@ -176,6 +182,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
   '/unirme': typeof UnirmeRoute
+  '/app/analisis': typeof AppAnalisisRoute
   '/app/clientes': typeof AppClientesRoute
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
@@ -203,6 +210,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
   '/unirme': typeof UnirmeRoute
+  '/app/analisis': typeof AppAnalisisRoute
   '/app/clientes': typeof AppClientesRoute
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
@@ -231,6 +239,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/seguimiento': typeof SeguimientoRoute
   '/unirme': typeof UnirmeRoute
+  '/app/analisis': typeof AppAnalisisRoute
   '/app/clientes': typeof AppClientesRoute
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
@@ -260,6 +269,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/seguimiento'
     | '/unirme'
+    | '/app/analisis'
     | '/app/clientes'
     | '/app/configuracion'
     | '/app/dashboard'
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/seguimiento'
     | '/unirme'
+    | '/app/analisis'
     | '/app/clientes'
     | '/app/configuracion'
     | '/app/dashboard'
@@ -314,6 +325,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/seguimiento'
     | '/unirme'
+    | '/app/analisis'
     | '/app/clientes'
     | '/app/configuracion'
     | '/app/dashboard'
@@ -342,6 +354,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SeguimientoRoute: typeof SeguimientoRoute
   UnirmeRoute: typeof UnirmeRoute
+  AppAnalisisRoute: typeof AppAnalisisRoute
   AppClientesRoute: typeof AppClientesRoute
   AppConfiguracionRoute: typeof AppConfiguracionRoute
   AppDashboardRoute: typeof AppDashboardRoute
@@ -462,6 +475,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/app/analisis': {
+      id: '/app/analisis'
+      path: '/app/analisis'
+      fullPath: '/app/analisis'
+      preLoaderRoute: typeof AppAnalisisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/app/clientes': {
       id: '/app/clientes'
       path: '/app/clientes'
@@ -550,6 +570,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SeguimientoRoute: SeguimientoRoute,
   UnirmeRoute: UnirmeRoute,
+  AppAnalisisRoute: AppAnalisisRoute,
   AppClientesRoute: AppClientesRoute,
   AppConfiguracionRoute: AppConfiguracionRoute,
   AppDashboardRoute: AppDashboardRoute,
