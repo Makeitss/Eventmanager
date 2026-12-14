@@ -1,4 +1,4 @@
-export const stages = ['En conversación', 'Solo mensaje automatizado', 'Cotizado', 'Pasado a gerente', 'En financiación', 'Visita agendada', 'Sin respuesta', 'Venta cerrada', 'Perdido'];
+export const stages = ['Solo mensaje automatizado', 'En conversación', 'Cotizado', 'Pasado a gerente', 'En financiación', 'Visita agendada', 'Sin respuesta', 'Venta cerrada', 'Perdido'];
 /** Los campos en null o con lista vacía significan "sin datos": la interfaz nunca debe inventarlos. */
 export interface ChatMessage {
   key: string;
@@ -8,6 +8,7 @@ export interface ChatMessage {
   day: string;
   /** Solo mensajes propios: -1 no enviado, 0 enviando, 1 enviado, 2 entregado, 3 leído. */
   ack: number | null;
+  call?: boolean;
 }
 export interface Conversation {
   id: string;
@@ -15,6 +16,7 @@ export interface Conversation {
   contactId: string;
   assignedTo: string | null;
   waitingSince?: string | null;
+  firstT?: string | null;
   /** Alguien la puso a mano: el análisis no la cambia. */
   manualStage: boolean;
   /** "1 Urgente" … "4 Baja" */

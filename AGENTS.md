@@ -46,6 +46,8 @@ use the editor.
 - Commercial writes (stages, assignment, contact card, tasks) go only through src/lib/commerce.server.ts: it reads with the user's client first (RLS), then writes with the service role; errors meant for users are CommerceError.
 - Every stage change is recorded in stage_history; recompute must never write a stage over one set by hand, even if it was set while computing.
 - contacts.custom_fields.name_locked means the team edited the name, so WhatsApp sync must not replace saved_name.
+- Calls are messages with type call_log (details in extra: outcome, duration, notes), saved only through saveCall; the CRM never carries or records audio. An unanswered call to the customer is not a reply, and an answered call from them is (attends in analysis/rules.ts).
+- CHANCE in src/lib/pipeline.ts holds the closing odds behind the forecast; they are assumptions, so the UI must call it an estimate.
 - Orders and catalog are out of the first version by the owner's decision.
 - Demo data shows only after an explicit toggle (localStorage flag) with a visible banner; signed-out /app shows a sign-in gate.
 

@@ -3,6 +3,7 @@
 // Solo después se escribe con la clave de servicio (`admin`).
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
+import type { CallInput } from './calls';
 import type { AssignInput, ContactInput, Person, StageInput, TaskInput, TaskResult } from './commerce';
 import { loadConfig, recompute } from './ingest.server';
 
@@ -65,6 +66,30 @@ export async function setStage(s: Session, input: StageInput) {
   check((await s.admin.from('conversations').update({ stage: input.stage, stage_source: 'manual', stage_evidence: evidence }).eq('id', chat.id)).error);
   check((await s.admin.from('stage_history').insert({ conversation_id: chat.id, from_stage: chat.stage, to_stage: input.stage, source: 'manual', evidence: input.reason || null, by_user: s.userId })).error);
   await recompute(s.admin, chat.id, config); // Puntaje, prioridad y "fría" dependen de la etapa.
+  return null;
+}
+
+// ---------- Llamadas ----------
+/** Se guardan como mensajes de tipo call_log, igual que las que llegan por WhatsApp: cuentan en el análisis del chat. */
+export async function saveCall(s: Session, input: CallInput) {
+  const chat = await visibleChat(s, input.conversationId);
+  if (Date.parse(input.startedAt) > Date.now() + 60_000) throw new CommerceError('La llamada no puede ser en el futuro.');
+  const duration = input.outcome === 'answered' ? input.seconds : 0;
+  const detail = { outcome: input.outcome, duration, notes: input.notes, by: s.userId };
+  if (input.messageId) {
+    const old = await s.mine.from('messages').select('id,extra').eq('id', input.messageId).eq('conversation_id', chat.id).eq('type', 'call_log').maybeSingle();
+    check(old.error);
+    if (!old.data) throw new CommerceError('Esa llamada ya no está disponible.');
+    const before = old.data.extra && typeof old.data.extra === 'object' && !Array.isArray(old.data.extra) ? old.data.extra : {};
+    check((await s.admin.from('messages').update({ duration, extra: { ...before, ...detail } }).eq('id', old.data.id)).error);
+  } else {
+    const r = await s.admin.from('messages').insert({ org_id: chat.org_id, line_id: chat.line_id, conversation_id: chat.id, client_msg_id: input.id, sender_user_id: s.userId, t: input.startedAt, from_me: input.direction === 'out', type: 'call_log', duration, extra: { ...detail, video: false, manual: true }, source: 'crm_manual' });
+    if (r.error?.code === '23505') return null; // La misma llamada, enviada dos veces.
+    check(r.error);
+  }
+  await recompute(s.admin, chat.id, await loadConfig(s.admin, chat.org_id));
+  await (await import('./ai.server')).expireDrafts(s.admin, chat.id);
+  await audit(s, chat.org_id, 'call_saved', 'conversations', chat.id, { outcome: input.outcome, direction: input.direction });
   return null;
 }
 

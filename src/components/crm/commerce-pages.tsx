@@ -1,12 +1,13 @@
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { MessageSquare, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/crm/auth';
 import { dueGroup, useCanEdit, useCustomers, usePeople, useTasks, type Due } from '@/lib/crm/commerce';
 import { PAGE, useConversations } from '@/lib/crm/data';
-import { cop, initials, interestLabel, NO_DATA, pricesLabel, stages } from '@/lib/crm/demo';
-import { ClientSheet, StageSelect, TaskDialog, TaskItem, useStageChange } from './client-tools';
+import { interestLabel, NO_DATA, pricesLabel } from '@/lib/crm/demo';
+import { CallsReport } from './calls';
+import { ClientSheet, TaskDialog, TaskItem } from './client-tools';
 import { StageBadge } from './inbox';
 
 function PageHeading({ title, subtitle, children }: { title: string; subtitle: string; children?: ReactNode }) {
@@ -16,28 +17,6 @@ function useDebounced(value: string) {
   const [settled, setSettled] = useState(value);
   useEffect(() => { const t = setTimeout(() => setSettled(value), 300); return () => clearTimeout(t); }, [value]);
   return settled;
-}
-
-export function Pipeline() {
-  const { conversations, total, isLoading, error } = useConversations(); const canEdit = useCanEdit(); const { change, dialog } = useStageChange();
-  const [dragged, setDragged] = useState<string | null>(null); const [over, setOver] = useState<string | null>(null);
-  // También en dragenter: al soltar muy rápido, el navegador no alcanza a enviar dragover.
-  const accept = (e: DragEvent, stage: string) => { if (!dragged) return; e.preventDefault(); if (over !== stage) setOver(stage); };
-  const drop = (stage: string) => { const chat = conversations.find((c) => c.id === dragged); setDragged(null); setOver(null); if (chat) change(chat, stage); };
-  return <main className="standard-page"><PageHeading title="Pipeline de ventas" subtitle={canEdit ? 'Arrastra una tarjeta o usa su lista para cambiarla de etapa.' : 'Una visión clara de cada oportunidad.'}/>
-    {error ? <p role="alert">No se pudo cargar el pipeline.</p> : isLoading ? <p>Cargando…</p> : <>
-      {conversations.length < total && <p className="settings-message">Se muestran los {conversations.length} chats más recientes de {total}.</p>}
-      <div className="pipeline-board">{stages.map((s) => {
-        const cards = conversations.filter((c) => c.stage === s);
-        return <section key={s} aria-label={s} className={`pipeline-column ${over === s ? 'drop-target' : ''}`} onDragEnter={(e) => accept(e, s)} onDragOver={(e) => accept(e, s)} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }} onDrop={(e) => { e.preventDefault(); drop(s); }}>
-          <h2><span className="status-dot"/>{s}<span>{cards.length}</span></h2><p className="pipeline-total">{cop(cards.reduce((sum, c) => sum + (c.prices[0] ?? 0), 0))}</p>
-          {cards.map((c) => <article key={c.id} className={`pipeline-card ${dragged === c.id ? 'dragging' : ''}`} draggable={canEdit} onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); setDragged(c.id); }} onDragEnd={() => { setDragged(null); setOver(null); }}>
-            <Link to="/app" search={{ chat: c.id }} draggable={false}><span className="pipeline-card-name"><span className="mini-avatar">{initials(c.name)}</span><strong>{c.name}</strong></span><p>{interestLabel(c)}</p><strong>{c.prices.length ? pricesLabel(c) : 'Sin precio'}</strong></Link>
-            <div><span>{c.advisor}</span><span className="wait-label">{c.waiting ? `${c.minutes} min` : c.manualStage ? 'Etapa manual' : 'Automática'}</span></div>
-            {canEdit && <StageSelect chat={c} onChange={change}/>}
-          </article>)}
-        </section>;
-      })}</div></>}{dialog}</main>;
 }
 
 export function Customers() {
@@ -56,16 +35,16 @@ export function Customers() {
 
 const GROUPS: Due[] = ['Vencidos', 'Hoy', 'Próximos', 'Sin fecha'];
 export function FollowUp() {
-  const { user } = useAuth(); const canEdit = useCanEdit(); const { people } = usePeople(); const [who, setWho] = useState(''); const [done, setDone] = useState(false); const [adding, setAdding] = useState(false);
+  const { user } = useAuth(); const canEdit = useCanEdit(); const { people } = usePeople(); const [who, setWho] = useState(''); const [tab, setTab] = useState<'pendientes' | 'completados' | 'llamadas'>('pendientes'); const done = tab === 'completados'; const [adding, setAdding] = useState(false);
   const { tasks, isLoading, error } = useTasks({ done, ...(who ? { assignedTo: who } : {}) });
   const urgent = useConversations({ sort: 'prioridad', limit: PAGE });
-  return <main className="standard-page"><PageHeading title="Seguimiento" subtitle="Lo que hay que hacer hoy y los chats que necesitan atención.">{canEdit && <Button onClick={() => setAdding(true)}><Plus size={16}/>Nuevo recordatorio</Button>}</PageHeading>
-    <div className="table-toolbar"><div className="task-filters"><Button size="sm" variant={done ? 'ghost' : 'secondary'} onClick={() => setDone(false)}>Pendientes</Button><Button size="sm" variant={done ? 'secondary' : 'ghost'} onClick={() => setDone(true)}>Completados</Button></div>{user && <select className="inline-select" aria-label="Responsable" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Todo el equipo</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div>
-    {!user ? <p className="settings-message">La demostración no guarda seguimientos.</p> : error ? <p role="alert">No se pudieron cargar los seguimientos.</p> : isLoading ? <p>Cargando…</p> : !tasks.length ? <p className="settings-message">{done ? 'Todavía no hay seguimientos completados.' : 'No hay seguimientos pendientes. Puedes crearlos desde aquí o desde la ficha de cada chat.'}</p>
+  return <main className="standard-page"><PageHeading title="Seguimiento" subtitle="Lo que hay que hacer hoy, las llamadas y los chats que necesitan atención.">{canEdit && <Button onClick={() => setAdding(true)}><Plus size={16}/>Nuevo recordatorio</Button>}</PageHeading>
+    <div className="table-toolbar"><div className="task-filters">{(['pendientes', 'completados', 'llamadas'] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? 'secondary' : 'ghost'} aria-pressed={tab === t} onClick={() => setTab(t)}>{t.charAt(0).toUpperCase() + t.slice(1)}</Button>)}</div>{user && tab !== 'llamadas' && <select className="inline-select" aria-label="Responsable" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Todo el equipo</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div>
+    {tab === 'llamadas' ? <CallsReport/> : <>{!user ? <p className="settings-message">La demostración no guarda seguimientos.</p> : error ? <p role="alert">No se pudieron cargar los seguimientos.</p> : isLoading ? <p>Cargando…</p> : !tasks.length ? <p className="settings-message">{done ? 'Todavía no hay seguimientos completados.' : 'No hay seguimientos pendientes. Puedes crearlos desde aquí o desde la ficha de cada chat.'}</p>
       : done ? <div className="task-list">{tasks.map((t) => <TaskItem key={t.id} task={t} showCustomer/>)}</div>
       : GROUPS.map((g) => { const group = tasks.filter((t) => dueGroup(t.dueAt) === g); return group.length > 0 && <section key={g}><h2 className="section-title">{g} · {group.length}</h2><div className="task-list">{group.map((t) => <TaskItem key={t.id} task={t} showCustomer/>)}</div></section>; })}
     <h2 className="section-title">Chats por prioridad</h2>
-    <ChatTable view={urgent} column="Prioridad" value={(c) => c.priority ?? NO_DATA}/>
+    <ChatTable view={urgent} column="Prioridad" value={(c) => c.priority ?? NO_DATA}/></>}
     {adding && <TaskDialog onClose={() => setAdding(false)}/>}</main>;
 }
 

@@ -2,6 +2,7 @@ import { keepPreviousData, queryOptions, useQuery, useQueryClient } from '@tanst
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { ALERT_DEFAULTS, businessSeconds, DEFAULT_CONFIG, TYPE_LABEL, type Config } from '@/lib/analysis/rules';
+import { callInfo, describeCall } from '@/lib/calls';
 import { useAuth } from './auth';
 import { demoConversations, type ChatMessage, type Conversation } from './demo';
 
@@ -137,7 +138,7 @@ export function useConversations(view: View = {}, enabled = true) {
     // Al filtrar o buscar se conserva la lista anterior mientras llega la nueva; nunca la de otro usuario.
     placeholderData: (previous, previousQuery) => (!view.chat && previousQuery?.queryKey[1] === user?.id && previousQuery?.queryKey[2] === viewAs?.id ? keepPreviousData(previous) : undefined),
     queryFn: async () => {
-      let request = supabase.from('conversations').select('id,line_id,contact_id,assigned_to,stage,stage_source,follow_up_priority,stage_evidence,auto_summary,products,models,payments,prices,last_message_preview,last_t,unread_count,waiting,waiting_since,waiting_sec,cold,temperature,opportunity_score,contacts(display_name,phone,email,cities,tags,do_not_contact),whatsapp_lines(display_name)', { count: 'exact' });
+      let request = supabase.from('conversations').select('id,line_id,contact_id,assigned_to,stage,stage_source,follow_up_priority,stage_evidence,auto_summary,products,models,payments,prices,last_message_preview,first_t,last_t,unread_count,waiting,waiting_since,waiting_sec,cold,temperature,opportunity_score,contacts(display_name,phone,email,cities,tags,do_not_contact),whatsapp_lines(display_name)', { count: 'exact' });
       // Los mismos chats que la RLS le permite a ese asesor: los asignados a él y los de sus líneas.
       const belongsTo = (id: string, lineIds: string[]) => { request = lineIds.length ? request.or(`assigned_to.eq.${id},line_id.in.(${lineIds.join(',')})`) : request.eq('assigned_to', id); };
       if (viewAs) belongsTo(viewAs.id, viewAs.lineIds);
@@ -169,7 +170,7 @@ export function useConversations(view: View = {}, enabled = true) {
         advisor: c.whatsapp_lines?.display_name?.split(' · ')[0] ?? 'Sin asignar', doNotContact: c.contacts?.do_not_contact ?? false,
         stage: c.stage, stageEvidence: c.stage_evidence || null, summary: c.auto_summary || null, products: c.products ?? [], models: c.models ?? [], payments: c.payments ?? [], prices: c.prices ?? [],
         preview: c.last_message_preview ?? '', time: c.last_t ? (dayLabel(c.last_t) === 'Hoy' ? clock(c.last_t) : dayLabel(c.last_t) === 'Ayer' ? 'Ayer' : new Date(c.last_t).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', timeZone: ZONE })) : '—',
-        unread: c.unread_count ?? 0, waiting: c.waiting ?? false, minutes: waitingMinutes(c.waiting_since, c.waiting_sec, config), waitingSince: c.waiting_since, cold: c.cold || c.temperature === 'frío', temperature: c.temperature, score: c.opportunity_score, tags: c.contacts?.tags ?? [],
+        unread: c.unread_count ?? 0, waiting: c.waiting ?? false, minutes: waitingMinutes(c.waiting_since, c.waiting_sec, config), waitingSince: c.waiting_since, firstT: c.first_t, cold: c.cold || c.temperature === 'frío', temperature: c.temperature, score: c.opportunity_score, tags: c.contacts?.tags ?? [],
       }));
       return { rows, total: result.count ?? rows.length };
     },
@@ -193,9 +194,9 @@ export function useMessages(chat: string | undefined, limit: number) {
     // Al pedir mensajes anteriores se conserva lo visible, pero nunca se muestra el chat de otro cliente.
     placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === chat ? previous : undefined),
     queryFn: async () => {
-      const r = await supabase.from('messages').select('id,client_msg_id,body,type,from_me,t,ack', { count: 'exact' }).eq('conversation_id', chat!).order('t', { ascending: false }).order('created_at', { ascending: false }).limit(limit);
+      const r = await supabase.from('messages').select('id,client_msg_id,body,type,from_me,t,ack,duration,extra', { count: 'exact' }).eq('conversation_id', chat!).order('t', { ascending: false }).order('created_at', { ascending: false }).limit(limit);
       if (r.error) throw r.error;
-      const messages = r.data.map((m): ChatMessage => ({ key: m.client_msg_id ?? m.id, body: m.body || (TYPE_LABEL[m.type] ?? '[adjunto]'), out: m.from_me, time: clock(m.t), day: dayLabel(m.t), ack: m.from_me ? m.ack ?? 1 : null })).reverse();
+      const messages = r.data.map((m): ChatMessage => ({ key: m.client_msg_id ?? m.id, body: m.type === 'call_log' ? describeCall(callInfo(m.extra, m.duration), m.from_me) : m.body || (TYPE_LABEL[m.type] ?? '[adjunto]'), call: m.type === 'call_log', out: m.from_me, time: clock(m.t), day: dayLabel(m.t), ack: m.from_me ? m.ack ?? 1 : null })).reverse();
       return { messages, hasOlder: (r.count ?? 0) > messages.length };
     },
   });

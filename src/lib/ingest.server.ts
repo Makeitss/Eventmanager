@@ -3,7 +3,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { Database, Json } from '@/integrations/supabase/types';
-import { analyze, DEFAULT_CONFIG, followUpPriority, isAuto, opportunityScore, TYPE_LABEL, type Config, type Msg } from './analysis/rules';
+import { attends, analyze, DEFAULT_CONFIG, followUpPriority, isAuto, opportunityScore, TYPE_LABEL, type Config, type Msg } from './analysis/rules';
 
 type Client = SupabaseClient<Database>;
 type Tables = Database['public']['Tables'];
@@ -199,12 +199,12 @@ export async function recompute(db: Client, conversationId: string, config: Requ
   const stage = manual ? before.stage : a.stage;
   const scored = a.n_in > 0 && stage !== 'Solo mensaje automatizado' ? opportunityScore({ ...a, stage }) : null;
   // `rows` viene del más nuevo al más antiguo: sin leer = lo que escribió el cliente desde la última respuesta.
-  const lastReply = rows.findIndex((m) => m.from_me);
+  const lastReply = messages.findIndex(attends);
   const newest = rows[0]!;
   const label = newest.body ?? TYPE_LABEL[newest.type] ?? '[adjunto]';
   const r = await db.from('conversations').update({
     first_t: before.first_t && a.first_t && seconds(before.first_t) < a.first_t ? before.first_t : a.first_t ? iso(a.first_t) : null,
-    last_t: iso(a.last_t), last_from_me: a.last_from_me, last_message_preview: label.slice(0, 200), unread_count: lastReply === -1 ? rows.length : lastReply,
+    last_t: iso(a.last_t), last_from_me: a.last_from_me, last_message_preview: label.slice(0, 200), unread_count: (lastReply === -1 ? rows : rows.slice(0, lastReply)).filter((m) => !m.from_me).length,
     main_topic: a.main_topic, products: a.products, models: a.models, payments: a.payments, cities: a.cities, prices: a.prices, wholesale: a.wholesale, auto_summary: a.auto_summary,
     waiting: a.waiting, waiting_since: a.waiting_since ? iso(a.waiting_since) : null, waiting_sec: a.waiting_sec, waiting_raw_sec: a.waiting_raw_sec, closed_reason: a.closed_reason,
     cold: a.cold && stage !== 'Venta cerrada', opportunity_score: scored?.score ?? null, opportunity_level: scored?.level ?? null, follow_up_priority: followUpPriority({ waiting: a.waiting, stage }, before.temperature ?? undefined),

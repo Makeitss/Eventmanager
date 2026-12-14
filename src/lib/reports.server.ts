@@ -3,6 +3,7 @@ import { actor, audit, CommerceError, type Session } from './commerce.server';
 import { businessSeconds, fmtCop, fmtSecs, HOT_STAGES, TYPE_LABEL, type Config } from './analysis/rules';
 import { CONSENT, EXPORTS, WHOLE, type Cell, type ExportFile, type ExportKind, type RangeInput, type Sheet } from './admin';
 import { CONTACTED } from './commerce';
+import { callInfo, describeCall, isMissed, type CallRow } from './calls';
 import { loadConfig } from './ingest.server';
 import { buildReport, type Report, type ReportChat } from './report';
 
@@ -86,6 +87,32 @@ export async function dashboard(s: Session, range: RangeInput): Promise<Dashboar
   };
 }
 
+// ---------- Llamadas ----------
+export interface CallsData { calls: CallRow[]; people: Record<string, { name: string; phone: string; doNotContact: boolean }>; toReturn: string[]; partial: boolean }
+export async function calls(s: Session, range: RangeInput): Promise<CallsData> {
+  if (!(await actor(s)).manager) throw new CommerceError('Solo un administrador o supervisor puede ver esto.');
+  const period = bounds(range);
+  const read = await readAll(MAX_CHATS, (from, to) => {
+    let q = s.mine.from('messages').select('id,conversation_id,line_id,t,from_me,duration,extra').eq('type', 'call_log').gte('t', period.start).lt('t', period.end);
+    if (range.lineId) q = q.eq('line_id', range.lineId);
+    return q.order('t', { ascending: false }).order('id').range(from, to);
+  });
+  const rows = read.rows.map((m): CallRow => ({ id: m.id, chatId: m.conversation_id, lineId: m.line_id, t: m.t, out: m.from_me, ...callInfo(m.extra, m.duration) }));
+  const ids = [...new Set(rows.map((c) => c.chatId))]; const people: CallsData['people'] = {}; const waiting = new Set<string>();
+  for (let i = 0; i < ids.length; i += 80) {
+    const r = await s.mine.from('conversations').select('id,waiting,contacts(display_name,phone,do_not_contact)').in('id', ids.slice(i, i + 80));
+    if (r.error) throw new Error(r.error.message);
+    for (const c of r.data) {
+      people[c.id] = { name: c.contacts?.display_name ?? 'Oculto por WhatsApp', phone: c.contacts?.phone ? phoneOf(c.contacts.phone) : '', doNotContact: c.contacts?.do_not_contact ?? false };
+      if (c.waiting) waiting.add(c.id);
+    }
+  }
+  // Por devolver: la última llamada perdida de cada cliente al que nadie le ha respondido todavía.
+  const toReturn: string[] = []; const seen = new Set<string>();
+  for (const c of rows) if (!c.out && isMissed(c) && waiting.has(c.chatId) && !seen.has(c.chatId)) { seen.add(c.chatId); toReturn.push(c.id); }
+  return { calls: rows, people, toReturn, partial: read.partial };
+}
+
 // ---------- Exportes ----------
 const when = (iso: string | null) => (iso ? new Date(Date.parse(iso) - 5 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ') : '');
 const list = (values: (string | null)[] | null | undefined) => [...new Set((values ?? []).filter(Boolean))].join(', ');
@@ -134,13 +161,13 @@ export async function exportFile(s: Session, kind: ExportKind, range: RangeInput
     });
     sheets = [{ name: 'Conversaciones', rows: [CHAT_HEAD, ...rows] }, { name: 'Resumen por línea', rows: [['Línea', 'Conversaciones', 'Esperando', 'Sin leer', 'Frías', 'Fuera de SLA'], ...summary] }];
   } else if (kind === 'mensajes') {
-    const messages = await readAll(MAX_MESSAGES, (from, to) => s.mine.from('messages').select('conversation_id,t,from_me,type,body,is_auto,source,ack').eq('line_id', range.lineId!).gte('t', period.start).lt('t', period.end).order('t').order('id').range(from, to));
+    const messages = await readAll(MAX_MESSAGES, (from, to) => s.mine.from('messages').select('conversation_id,t,from_me,type,body,is_auto,source,ack,duration,extra').eq('line_id', range.lineId!).gte('t', period.start).lt('t', period.end).order('t').order('id').range(from, to));
     partial ||= messages.partial;
     const byId = new Map(chats.map((c) => [c.id, c]));
     sheets = [{ name: 'Mensajes', rows: [['Fecha', 'Cliente', 'Número', 'Quién escribe', 'Tipo', 'Mensaje', 'Estado'], ...messages.rows.map((m): Cell[] => {
       const c = byId.get(m.conversation_id);
       const who = !m.from_me ? 'Cliente' : m.source === 'ai_auto_sent' ? 'Respi' : m.is_auto ? 'Automático' : lineName(range.lineId!);
-      return [when(m.t), c ? nameOf(c) : '', phoneOf(c?.contacts?.phone), who, (TYPE_LABEL[m.type] ?? 'texto').replace(/[[\]]/g, ''), m.body, m.ack === -1 ? 'No enviado' : ''];
+      return [when(m.t), c ? nameOf(c) : '', phoneOf(c?.contacts?.phone), who, (TYPE_LABEL[m.type] ?? 'texto').replace(/[[\]]/g, ''), m.type === 'call_log' ? describeCall(callInfo(m.extra, m.duration), m.from_me) : m.body, m.ack === -1 ? 'No enviado' : ''];
     })] }];
   } else if (kind === 'seguimiento') {
     const pending = open.filter((c) => c.follow_up_priority).sort((a, b) => a.follow_up_priority!.localeCompare(b.follow_up_priority!));
@@ -187,7 +214,7 @@ export async function contactFile(s: Session, id: string): Promise<ExportFile> {
   if (chats.error) throw new Error(chats.error.message);
   const ids = chats.data.map((x) => x.id);
   const [messages, notes] = await Promise.all([
-    readAll(MAX_MESSAGES, (from, to) => s.mine.from('messages').select('t,from_me,type,body').in('conversation_id', ids).order('t').order('id').range(from, to)),
+    readAll(MAX_MESSAGES, (from, to) => s.mine.from('messages').select('t,from_me,type,body,duration,extra').in('conversation_id', ids).order('t').order('id').range(from, to)),
     readAll(MAX_CHATS, (from, to) => s.mine.from('notes').select('created_at,body').in('conversation_id', ids).order('created_at').order('id').range(from, to)),
   ]);
   const request = await s.admin.from('data_requests').insert({ contact_id: id, kind: 'access', status: 'closed', closed_at: new Date().toISOString() });
@@ -197,7 +224,7 @@ export async function contactFile(s: Session, id: string): Promise<ExportFile> {
     name: 'Datos del cliente', partial: messages.partial || notes.partial, sheets: [
       { name: 'Datos', rows: [['Dato', 'Valor'], ['Nombre', d.display_name], ['Teléfono', phoneOf(d.phone)], ['Correo', d.email], ['Ciudades', list(d.cities)], ['Etiquetas', list(d.tags)], ['Mayorista', yes(d.wholesale)], ['No contactar', yes(d.do_not_contact)],
         ['Autorización de datos', CONSENT[(d.consent_status ?? 'unknown') as keyof typeof CONSENT]], ['Fecha de la autorización', when(d.consent_at)], ['Cómo se autorizó', d.consent_source], ['En el CRM desde', when(d.created_at)], ...chats.data.flatMap((x): Cell[][] => [['Etapa', x.stage], ['Resumen', x.auto_summary]])] },
-      { name: 'Mensajes', rows: [['Fecha', 'Quién escribe', 'Mensaje'], ...messages.rows.map((m): Cell[] => [when(m.t), m.from_me ? 'ALVAGARA' : 'Cliente', m.body || (TYPE_LABEL[m.type] ?? '[adjunto]')])] },
+      { name: 'Mensajes', rows: [['Fecha', 'Quién escribe', 'Mensaje'], ...messages.rows.map((m): Cell[] => [when(m.t), m.from_me ? 'ALVAGARA' : 'Cliente', m.type === 'call_log' ? describeCall(callInfo(m.extra, m.duration), m.from_me) : m.body || (TYPE_LABEL[m.type] ?? '[adjunto]')])] },
       { name: 'Notas', rows: [['Fecha', 'Nota'], ...notes.rows.map((n): Cell[] => [when(n.created_at), n.body])] },
     ],
   };

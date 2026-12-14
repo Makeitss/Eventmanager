@@ -20,6 +20,8 @@ async function run<T>(context: { supabase: Session['mine']; userId: string }, wo
 
 export const getDashboard = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => rangeInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.reports.dashboard(s, data)));
+export const getCalls = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => rangeInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.reports.calls(s, data)));
 export const getExport = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => exportInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.reports.exportFile(s, data.kind, data.range)));
 export const getContactFile = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])

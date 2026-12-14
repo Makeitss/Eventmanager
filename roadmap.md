@@ -12,6 +12,7 @@
 - [x] Recepción y envío por el puente, análisis por reglas, Pipeline, Seguimiento, Oportunidades y Clientes.
 - [x] Respi con respaldo entre IA, inventario y contador de respuesta.
 - [x] Dashboard, avisos, exportes, datos personales y registro de actividad.
+- [x] Pipeline con pronóstico, tasa de cierre, próximo paso y ventas detenidas; llamadas: hacerlas, registrarlas y analizarlas.
 - [ ] Publicar: base, código, puente y línea de prueba (`docs/PUESTA_EN_MARCHA.md`).
 - [ ] Ejecutar las 5 pruebas de permisos contra la base real.
 - [ ] Después: adjuntos, avisos con la página cerrada, clasificación con IA, pedidos y garantías, doble factor.

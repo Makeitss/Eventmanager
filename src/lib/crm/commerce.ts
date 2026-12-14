@@ -23,7 +23,7 @@ export function useSave() {
     const r = await request.catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' }));
     if (!r.ok) toast.error(r.error);
     else if (done) toast.success(done);
-    for (const key of ['crm-conversations', 'crm-tasks', 'crm-history', 'crm-notes', 'crm-contact', 'crm-contacts']) void client.invalidateQueries({ queryKey: [key] });
+    for (const key of ['crm-conversations', 'crm-tasks', 'crm-history', 'crm-notes', 'crm-contact', 'crm-contacts', 'crm-calls', 'crm-messages']) void client.invalidateQueries({ queryKey: [key] });
     return r.ok;
   };
 }

@@ -218,6 +218,10 @@ function callExtra(m: Msg): { outcome?: string | null; duration?: number | null;
   return {};
 }
 
+const failedCall = (m: Msg) => m.type === "call_log" && m.from_me && MISSED_CALL.some((w) => low(callExtra(m).outcome).includes(w));
+/** ¿El equipo atendió al cliente con esto? Un mensaje nuestro o una llamada suya que sí se contestó. */
+export const attends = (m: Msg) => (m.from_me ? !failedCall(m) : m.type === "call_log" && ["answered", "accepted"].includes(low(callExtra(m).outcome)));
+
 // ---------------------------------------------------------------------------------------------
 // analyze(): una conversación → todas las métricas (equivale a analyzer.analyze)
 // ---------------------------------------------------------------------------------------------
@@ -226,7 +230,8 @@ export function analyze(messages: Msg[], meta: { last_t?: number }, cfgIn: Confi
   const sla = cfg.sla_minutes * 60;
   const msgs = [...messages].sort((a, b) =>
     a.t - b.t || Number(!!a.from_me) - Number(!!b.from_me) || Number(AUTO_TYPES.has(a.type)) - Number(AUTO_TYPES.has(b.type)));
-  for (const m of msgs) m.auto = isAuto(m, cfg.auto_reply_patterns);
+  // Llamar y que no contesten no es haberle respondido al cliente.
+  for (const m of msgs) m.auto = isAuto(m, cfg.auto_reply_patterns) || failedCall(m);
 
   const them = msgs.filter((m) => !m.from_me);
   const mine = msgs.filter((m) => m.from_me);
@@ -237,7 +242,7 @@ export function analyze(messages: Msg[], meta: { last_t?: number }, cfgIn: Confi
   let firstResponse: number | null = null, firstResponseRaw: number | null = null;
   let pendingCustomer: number | null = null, pendingMe: number | null = null;
   for (const m of msgs) {
-    if (!m.from_me) {
+    if (!m.from_me && !attends(m)) {
       if (pendingCustomer === null) pendingCustomer = m.t;
       if (pendingMe !== null) { custResp.push(m.t - pendingMe); pendingMe = null; }
     } else {
@@ -254,7 +259,7 @@ export function analyze(messages: Msg[], meta: { last_t?: number }, cfgIn: Confi
 
   // ---- ¿está esperando respuesta? ----
   const lastHuman = [...msgs].reverse().find((m) => !m.auto) ?? null;
-  let waiting = !!(lastHuman && !lastHuman.from_me);
+  let waiting = !!(lastHuman && !attends(lastHuman));
   let closedReason: string | null = null;
   if (waiting && humanMine.length) {
     let lastReplyI = -1; msgs.forEach((m, i) => { if (m.from_me && !m.auto) lastReplyI = i; });

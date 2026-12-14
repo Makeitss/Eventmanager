@@ -742,3 +742,33 @@ body { font-size: 14px; }
 .notification-panel li strong svg { display: inline; vertical-align: -2px; color: var(--warning-ink); }
 .privacy-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }.sheet-section p svg { display: inline; vertical-align: -2px; }
 @media(max-width:760px) { .chart-pair { grid-template-columns: minmax(0, 1fr); }.kpi-grid { grid-template-columns: repeat(2, 1fr); }.dashboard-page .setting-row,.settings-section .setting-row { flex-wrap: wrap; } }
+
+/* Pipeline y llamadas */
+.pipeline-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 18px; }
+.pipeline-kpis small { margin-top: 4px; font-size: 11px; color: var(--muted-foreground); }
+.pipeline-kpis>button { display: flex; flex-direction: column; justify-content: space-between; text-align: left; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.pipeline-kpis>button:hover,.pipeline-kpis>button.selected { border-color: var(--primary); background: var(--secondary); }
+.pipeline-kpis>button>span { font-size: 11px; color: var(--muted-foreground); }
+.pipeline-kpis>button>strong { margin-top: 8px; font: 800 22px var(--font-display); }
+.pipeline-filters { justify-content: flex-start; flex-wrap: wrap; gap: 10px; }
+.pipeline-total { display: flex; justify-content: space-between; font-size: 12px; }
+.pipeline-column { width: 270px; flex: none; }
+.pipeline-card.needs-attention { border-left: 3px solid var(--warning-ink); }
+.pipeline-card .deal-alert { margin: 8px 0 0; font-size: 11px; font-weight: 600; color: var(--warning-ink); }
+.pipeline-card .deal-step { display: flex; align-items: center; gap: 5px; margin: 8px 0 0; font-size: 11px; }
+.deal-step>svg { flex: none; }.deal-step>span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pipeline-card>.deal-actions { margin-top: 10px; gap: 2px; }
+.pipeline-card>.deal-actions .inline-select { margin-top: 0; min-width: 0; flex: 1; }
+.call-dialog { max-height: 92dvh; overflow-y: auto; }
+.call-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.call-ways p { flex-basis: 100%; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); }
+.call-outcomes { display: flex; flex-wrap: wrap; gap: 8px; }
+.member-form textarea { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--card); color: var(--foreground); }
+.call-item { display: flex; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.call-item>svg { flex: none; margin-top: 2px; color: var(--primary); }.call-item.missed>svg { color: var(--warning-ink); }
+.call-item>div { flex: 1; min-width: 0; }.call-item small { display: block; margin-top: 2px; color: var(--muted-foreground); }
+.call-item p { border: 0; padding: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }.call-edit { float: right; }
+.call-notes { max-width: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.calls-table td:last-child { white-space: nowrap; }.calls-title { margin-top: 26px; }.calls-help { margin-top: 16px; font-size: 12px; }
+@media(max-width:760px) { .pipeline-kpis { grid-template-columns: repeat(2, 1fr); }.pipeline-filters .search-field { width: 100%; } }
+.client-tabs { gap: 8px; padding: 0 12px; justify-content: space-between; }.client-tabs button { min-width: 0; letter-spacing: -.01em; }

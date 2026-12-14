@@ -40,6 +40,7 @@ REVOKE INSERT ON public.access_requests FROM anon, authenticated;
 2. Ejecuta las pruebas de permisos (ver README) y desactiva esa cuenta.
 3. Restablece la contraseña de cada asesor para que cree la suya.
 4. En **Pipeline**, mueve un chat de ejemplo y comprueba en su ficha (pestaña Actividad) que el cambio quedó en el historial.
+5. En un chat de ejemplo, pulsa **Llamar**, registra una llamada sin hacerla y comprueba que aparece en **Seguimiento → Llamadas**. Cada asesor debe tener en su navegador el WhatsApp de su propia línea: la llamada sale del número que esté abierto ahí.
 
 ### Conectar la IA y cargar el inventario
 

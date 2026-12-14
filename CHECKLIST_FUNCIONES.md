@@ -47,7 +47,7 @@ Estado del código. «Implementado» quiere decir probado con datos ficticios y 
 | C11 | **Etapas** (prioridad) | Implementado | lib/analysis/rules.ts |
 | C12 | **Fría** | Implementado | lib/analysis/rules.ts |
 | C13 | **Tema principal** | Implementado | lib/analysis/rules.ts |
-| C14 | **Llamadas** | Implementado | lib/analysis/rules.ts |
+| C14 | **Llamadas** | Implementado | Botón Llamar, registro, historial y análisis en Seguimiento → Llamadas (lib/calls.ts). La voz va por WhatsApp o el teléfono; no se graba |
 | C15 | **Contadores** | Implementado | lib/analysis/rules.ts |
 | C16 | **Resumen automático** | Implementado | lib/analysis/rules.ts |
 | C17 | `fmt_secs` / `fmt_cop` | Implementado | lib/analysis/rules.ts |

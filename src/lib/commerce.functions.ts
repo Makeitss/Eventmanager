@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import { callInput } from './calls';
 import { assignInput, contactInput, stageInput, taskId, taskInput, taskResult, type Result } from './commerce';
 
 type Server = typeof import('./commerce.server');
@@ -22,6 +23,8 @@ export const getPeople = createServerFn({ method: 'GET' }).middleware([requireSu
   .handler(({ context }) => run(context, (server, s) => server.listPeople(s)));
 export const changeStage = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => stageInput.parse(d)).handler(({ context, data }) => run(context, (server, s) => server.setStage(s, data)));
+export const saveCall = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => callInput.parse(d)).handler(({ context, data }) => run(context, (server, s) => server.saveCall(s, data)));
 export const assignChat = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => assignInput.parse(d)).handler(({ context, data }) => run(context, (server, s) => server.assign(s, data)));
 export const saveContact = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
