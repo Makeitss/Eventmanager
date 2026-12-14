@@ -103,7 +103,7 @@ export function Help({ advisor, admin }: { advisor: boolean; admin: boolean }) {
           <li><strong>Filtros</strong>«Mías» muestra tus chats o los de tu línea. «Esperando» muestra a quienes aún no tienen respuesta.</li>
           <li><strong>Notas internas</strong>Solo las ve tu equipo. El cliente nunca las recibe.</li>
           <li><strong>Enviar</strong>Enter envía y Mayús + Enter baja de línea. Un reloj es «enviando», un visto es «enviado» y dos son «entregado». Si dice «No enviado», el cliente no lo recibió.</li>
-          <li><strong>Borrador de Respi</strong>Aparece solo cuando escribe un cliente. Envíalo, edítalo o descártalo. Si el contador está encendido y nadie responde a tiempo, se envía. Nunca incluye precios.</li>
+          <li><strong>Borrador de Respi</strong>Aparece solo cuando escribe un cliente. Envíalo, edítalo o descártalo. Si el contador está encendido y nadie responde a tiempo, se envía. Solo da precios que estén en el inventario.</li>
           <li><strong>Inventario</strong>Encima de la respuesta aparece el producto que menciona el cliente, con su precio y existencias. Tócalo para ver más o buscar otro.</li>
           <li><strong>Seguimientos</strong>Créalos en la ficha del chat, en «Tareas». Cuando llegue la hora verás un aviso, si tienes respondo abierto.</li>
           <li><strong>Avisos</strong>En la campana verás quién espera hace rato y si una línea se cayó. Ahí mismo activas el aviso del navegador y el sonido. Solo funcionan con respondo abierto.</li>

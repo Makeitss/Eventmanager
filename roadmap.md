@@ -13,6 +13,8 @@
 - [x] Respi con respaldo entre IA, inventario y contador de respuesta.
 - [x] Dashboard, avisos, exportes, datos personales y registro de actividad.
 - [x] Pipeline con pronóstico, tasa de cierre, próximo paso y ventas detenidas; llamadas: hacerlas, registrarlas y analizarlas.
+- [x] Clientes en tarjetas: quién atendió a cada uno, ficha editable por páginas y con descarga de toda la base.
+- [x] Respi da precios exactos del inventario; si el producto no está, no contesta.
 - [ ] Publicar: base, código, puente y línea de prueba (`docs/PUESTA_EN_MARCHA.md`).
 - [ ] Ejecutar las 5 pruebas de permisos contra la base real.
 - [ ] Después: adjuntos, avisos con la página cerrada, clasificación con IA, pedidos y garantías, doble factor.

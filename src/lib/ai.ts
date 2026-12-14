@@ -109,7 +109,7 @@ export function inventedFigures(reply: string, sources: string[]): string[] {
 // ---------- Promesas ----------
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const TOPICS: [string, RegExp][] = [
-  ['existencias', /\b(disponibles?|en stock|existencias?|en bodega|entrega inmediata|al instante|hoy mismo)\b|(?<!no )(?<!no l[oa]s? )\btenemos\b/], ['productos agotados', /\b(agotad[oa]s?|no (l[oa]s? )?(tenemos|hay|quedan?))\b/], ['reservas', /\b(reserv\w*|apart(?!ament|e\b)\w*|separ(ar\w*|amos|emos\w*))\b/],
+  ['existencias', /\b(disponibles?|en stock|existencias?|en bodega|entrega inmediata|al instante|hoy mismo)\b|(?<!no )(?<!no l[oa]s? )\btenemos\b/], ['productos agotados', /\b(agotad[oa]s?|no (l[oa]s? )?(tenemos|hay|quedan?|estan? disponibles?))\b/], ['reservas', /\b(reserv\w*|apart(?!ament|e\b)\w*|separ(ar\w*|amos|emos\w*))\b/],
   ['garantía', /\bgarantias?\b/], ['envíos', /\b(envios?|enviamos|domicilios?|entregas?|entregamos)\b/], ['cuotas o crédito', /\b(cuotas?|addi|sistecredito|financia\w*|creditos?)\b/],
   ['formas de pago', /\b(transferencias?|link de pago|tarjetas?|efectivo|nequi|daviplata|contra ?entrega|pse)\b/], ['avisos', /\b(te|le) (avis|notific)\w*/], ['explicar la compra', /\b(proceso|pasos) de (la )?compra\b|\bcomo (es|funciona|se hace) la compra\b/],
   ['equipos usados', /\b(usad[oa]s?|parte de pago|retoma\w*)\b/], ['regalos o descuentos', /\b(gratis|obsequi\w*|regal\w*|descuentos?|promocion\w*)\b/], ['devoluciones', /\b(devoluci\w*|reembols\w*)\b/],
@@ -123,12 +123,14 @@ const sentences = (text: string) => plain(text).replace(/,?\s*\b(pero|aunque|sin
 export const assertions = (text: string) => sentences(text).filter((s) => !s.endsWith('?') && !HEDGE.test(s)).join('\n');
 /** Quita «un asesor te confirma…»: no es un dato, y la segunda IA lo confunde con uno. */
 export const withoutReferral = (text: string) => (text.match(/[^.!?\n]+(?:\.(?=\d)[^.!?\n]*)*[.!?]?/g) ?? []).filter((s) => !(/asesor/i.test(s) && HEDGE.test(plain(s)))).join(' ').trim();
+/** «No tenemos el iPhone 14 disponible» no ofrece existencias: eso lo mira «productos agotados». */
+const SOLD_OUT = /\bno (l[oa]s? )?(tenemos|hay|quedan?|estan? disponibles?)\b/;
 const TERM = /\b(\d+|un|una|dos|tres|seis|doce)\s+(hora|dia|semana|mes|ano)(?:e?s)?\b/g;
 const NUMBER: Record<string, string> = { un: '1', una: '1', dos: '2', tres: '3', seis: '6', doce: '12' };
 const terms = (s: string) => new Set([...plain(s).matchAll(TERM)].map((m) => `${NUMBER[m[1]!] ?? m[1]} ${m[2]}`));
 /** Temas sobre los que la respuesta promete algo que el negocio no ha escrito en ninguna parte. */
 export function unsupported(reply: string, sources: string[]): string[] {
-  const known = plain(sources.join('\n')); const said = assertions(reply); const offered = sentences(reply).filter((s) => !HEDGE.test(s)).join('\n'); const found = TOPICS.filter(([name, re]) => re.test(OFFERS.has(name) ? offered : said) && !re.test(known)).map(([name]) => name);
+  const known = plain(sources.join('\n')); const said = assertions(reply); const offered = sentences(reply).filter((s) => !HEDGE.test(s)).join('\n'); const found = TOPICS.filter(([name, re]) => re.test(OFFERS.has(name) ? offered : name === 'existencias' ? said.split('\n').filter((s) => !SOLD_OUT.test(s)).join('\n') : said) && !re.test(known)).map(([name]) => name);
   const knownTerms = terms(known);
   return [...terms(said)].some((x) => !knownTerms.has(x)) ? [...found, 'plazos'] : found;
 }

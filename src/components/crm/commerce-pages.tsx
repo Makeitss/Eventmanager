@@ -1,38 +1,18 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { MessageSquare, Plus, Search } from 'lucide-react';
+import { MessageSquare, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/crm/auth';
-import { dueGroup, useCanEdit, useCustomers, usePeople, useTasks, type Due } from '@/lib/crm/commerce';
+import { dueGroup, useCanEdit, usePeople, useTasks, type Due } from '@/lib/crm/commerce';
 import { PAGE, useConversations } from '@/lib/crm/data';
 import { interestLabel, NO_DATA, pricesLabel } from '@/lib/crm/demo';
 import { CallsReport } from './calls';
-import { ClientSheet, TaskDialog, TaskItem } from './client-tools';
+import { TaskDialog, TaskItem } from './client-tools';
 import { StageBadge } from './inbox';
 
 function PageHeading({ title, subtitle, children }: { title: string; subtitle: string; children?: ReactNode }) {
   return <div className="page-heading"><div><h1>{title}</h1><p>{subtitle}</p></div>{children}</div>;
 }
-function useDebounced(value: string) {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setSettled(value), 300); return () => clearTimeout(t); }, [value]);
-  return settled;
-}
-
-export function Customers() {
-  const [search, setSearch] = useState(''); const term = useDebounced(search.trim()); const [limit, setLimit] = useState(PAGE); const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => setLimit(PAGE), [term]);
-  const { customers, total, isLoading, error } = useCustomers(term, limit);
-  return <main className="standard-page"><PageHeading title="Clientes" subtitle="Una sola ficha por cliente, aunque escriba a varias líneas."/>
-    <div className="table-toolbar"><div className="search-field"><Search size={16}/><input aria-label="Buscar clientes" placeholder="Nombre, número, correo o etiqueta" value={search} onChange={(e) => setSearch(e.target.value)}/></div><span>{customers.length} de {total} clientes</span></div>
-    {error ? <p role="alert">No se pudieron cargar los clientes.</p> : isLoading ? <p>Cargando…</p> : <div className="table-scroll"><table className="crm-table"><thead><tr><th>Cliente</th><th>Ciudad</th><th>Etiquetas</th><th>Etapa</th><th>Chats</th><th/></tr></thead><tbody>
-      {customers.map((c) => <tr key={c.id}><td><button type="button" className="link-cell" onClick={() => setOpen(c.id)}><strong>{c.name}</strong><small>{c.phone}{c.doNotContact && ' · No contactar'}</small></button></td><td>{c.cities.join(', ') || NO_DATA}</td><td>{c.tags.join(', ') || '—'}</td><td>{c.chats[0] ? <StageBadge stage={c.chats[0].stage}/> : '—'}</td><td>{c.chats.length}</td><td>{c.chats[0] && <Button variant="ghost" size="icon" asChild title="Abrir conversación"><Link to="/app" search={{ chat: c.chats[0].id }}><MessageSquare/></Link></Button>}</td></tr>)}
-      {!customers.length && <tr><td colSpan={6}>Ningún cliente coincide.</td></tr>}
-    </tbody></table></div>}
-    {customers.length < total && <Button variant="outline" size="sm" className="load-more" onClick={() => setLimit(limit + PAGE)}>Cargar más</Button>}
-    {open && <ClientSheet contactId={open} onClose={() => setOpen(null)}/>}</main>;
-}
-
 const GROUPS: Due[] = ['Vencidos', 'Hoy', 'Próximos', 'Sin fecha'];
 export function FollowUp() {
   const { user } = useAuth(); const canEdit = useCanEdit(); const { people } = usePeople(); const [who, setWho] = useState(''); const [tab, setTab] = useState<'pendientes' | 'completados' | 'llamadas'>('pendientes'); const done = tab === 'completados'; const [adding, setAdding] = useState(false);

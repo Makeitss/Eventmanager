@@ -28,13 +28,18 @@ describe('promesas de la IA', () => {
     expect(unsupported('¿Te paso el link de pago?', [])).toEqual(['formas de pago']);
     expect(unsupported('Un asesor te confirma si hay envíos.', [])).toEqual([]);
   });
+  it('decir que algo no está disponible no es ofrecerlo', () => {
+    expect(unsupported('En este momento no tenemos iPhone 14 disponible.', ['iPhone 14. NO HAY en este momento.'])).toEqual([]);
+    expect(unsupported('El iPhone 14 no está disponible.', [])).toEqual(['productos agotados']);
+    expect(unsupported('No tenemos el 14. El iPhone 15 está disponible.', ['NO HAY'])).toEqual(['existencias']);
+  });
   it('permite lo respaldado, las preguntas y lo que se va a confirmar', () => {
     expect(unsupported('Tiene garantía de un año.', ['Garantía: 1 año con el fabricante'])).toEqual([]);
     expect(unsupported('¿Lo buscas nuevo o usado?', [])).toEqual([]);
     expect(unsupported('No tengo la disponibilidad ni la garantía; lo confirmo y te aviso.', [])).toEqual([]);
   });
 });
-describe('la IA no ve ni escribe precios', () => {
+describe('textos del negocio sin precios', () => {
   it('tapa precios y conserva capacidades, modelos y plazos', () => {
     expect(scrub('iPhone 16 Pro de 256 GB en $4.800.000, o 4,8 millones; el A16 a 620 mil con 10% menos. Garantía 12 meses, batería 5000 mAh')).toBe('iPhone 16 Pro de 256 GB en [valor], o [valor]; el A16 a [valor] con [valor] menos. Garantía 12 meses, batería 5000 mAh');
     expect(figures(scrub('4800000 / $ 4,800,000 / 4.800 mil')).size).toBe(0);

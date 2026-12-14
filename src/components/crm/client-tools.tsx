@@ -12,7 +12,8 @@ import { assignChat, changeStage, finishTask, removeTask, saveContact, saveTask 
 import { useAuth } from '@/lib/crm/auth';
 import { dueGroup, shortDate, useCanEdit, useCustomer, usePeople, useSave, useStageHistory, useTasks, type Customer, type Task, type TaskView } from '@/lib/crm/commerce';
 import { useLines } from '@/lib/crm/data';
-import { stages, type Conversation } from '@/lib/crm/demo';
+import { initials, stages, type Conversation } from '@/lib/crm/demo';
+import { attendedBy } from '@/lib/served';
 import { PersonalData } from './privacy';
 
 type ChatRef = Pick<Conversation, 'id' | 'name' | 'stage'>;
@@ -146,6 +147,7 @@ export function ClientSheet({ contactId, onClose }: { contactId: string; onClose
     <SheetHeader><SheetTitle>{data?.name ?? 'Ficha del cliente'}</SheetTitle><SheetDescription>{data?.phone ?? ''}</SheetDescription></SheetHeader>
     {error ? <p role="alert">No se pudo cargar la ficha.</p> : isLoading ? <p>Cargando…</p> : !data ? <p>Este cliente ya no está disponible.</p> : <>
       <ContactForm key={data.id} customer={data} readOnly={!canEdit}/>
+      <Section title="Quién lo atendió"><AttendedList chats={data.chats}/></Section>
       <Section title="Conversaciones">{data.chats.length ? data.chats.map((c) => <Link key={c.id} to="/app" search={{ chat: c.id }} onClick={onClose} className="sheet-chat"><MessageSquare size={15}/><span><strong>Línea {lines.find((l) => l.id === c.lineId)?.name ?? ''} · {c.stage}</strong><small>{c.lastT ? shortDate(c.lastT) : ''}{c.assignedTo && ` · ${nameOf(c.assignedTo)}`}</small></span></Link>) : <p>Sin conversaciones.</p>}</Section>
       <Section title="Seguimientos pendientes"><TaskPanel view={{ contactId: data.id }} chat={main && { id: main.id, name: data.name }}/></Section>
       {canEdit && (role === 'admin' || role === 'supervisor') && <PersonalData contactId={data.id} name={data.name} onErased={onClose}/>}
@@ -153,6 +155,17 @@ export function ClientSheet({ contactId, onClose }: { contactId: string; onClose
   </SheetContent></Sheet>;
 }
 const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="sheet-section"><h3>{title}</h3>{children}</section>;
+
+/** Personas que le respondieron al cliente, de la más reciente a la más antigua. */
+export function useAttended(chats: Customer['chats']) {
+  const lines = useLines(); const { nameOf } = usePeople();
+  return attendedBy(chats, (id) => lines.find((l) => l.id === id)?.name ?? '', nameOf);
+}
+function AttendedList({ chats }: { chats: Customer['chats'] }) {
+  const people = useAttended(chats);
+  if (!people.length) return <p>Nadie le ha respondido todavía.</p>;
+  return <ul className="attended-list">{people.map((p) => <li key={p.name}><span className="mini-avatar">{initials(p.name)}</span><span><strong>{p.name}</strong><small>{p.n === null ? 'Línea a la que escribió' : `${p.n} ${p.n === 1 ? 'respuesta' : 'respuestas'}`}{p.last && ` · ${p.n === null ? 'último mensaje' : 'última'}: ${shortDate(p.last)}`}</small></span></li>)}</ul>;
+}
 
 function ContactForm({ customer, readOnly }: { customer: Customer; readOnly: boolean }) {
   const { role } = useAuth(); const manager = role === 'admin' || role === 'supervisor'; const request = useServerFn(saveContact); const save = useSave();

@@ -4,9 +4,9 @@ const short = (max: number) => z.string().trim().max(max);
 export const product = z.object({
   name: short(150).min(1, 'Escribe el nombre del producto'),
   category: short(80),
-  /** En pesos. Solo lo ve el equipo: la IA nunca lo recibe. */
+  /** En pesos. Respi puede darlo, pero la cifra la escribe el código (quote). */
   price: z.number().int().min(0).max(10_000_000_000).nullable(),
-  /** Otros precios, tal como vienen: «Mayorista: 4.500.000». Solo para el equipo. */
+  /** Otros precios, tal como vienen: «Mayorista: 4.500.000». Solo para el equipo: Respi nunca los recibe. */
   otherPrices: short(300),
   available: z.boolean().nullable(),
   stock: z.number().int().min(0).max(1_000_000).nullable(),
@@ -187,4 +187,45 @@ export function unconfirmedStock(reply: string, items: ProductData[]): string[] 
   const ready = items.filter((p) => p.available).map(key);
   // «iPhone 16» también está dentro de «iPhone 16 Pro»: si la frase habla de uno que sí hay, no cuenta.
   return items.filter((p) => !p.available && said.some((s) => inside(s, p) && !ready.some((r) => r.every((t) => s.has(t)) && key(p).every((t) => r.includes(t))))).map((p) => p.name);
+}
+
+// ---------- Precios en la respuesta de Respi ----------
+/** Respi escribe [P1] y el código pone el valor. Solo tienen etiqueta los productos con precio y que no estén agotados. */
+export const canQuote = (p: ProductData) => p.price !== null && p.price >= 1000 && p.available !== false;
+const TAG = /\$?\s?\[\s*P\s*(\d{1,2})\s*\](?:\s*(?:cop|pesos)\b)?/gi;
+export const withoutTags = (s: string) => s.replace(TAG, ' ');
+export const quotedIn = <T extends ProductData>(s: string, products: T[]) => [...new Set([...s.matchAll(TAG)].flatMap((m) => products[Number(m[1]) - 1] ?? []))];
+/** Cambia cada etiqueta por el precio del inventario. */
+export const quote = (s: string, products: ProductData[]) => s.replace(TAG, (_, n: string) => { const p = products[Number(n) - 1]; return p && canQuote(p) ? ` ${cop(p.price!)}` : ''; }).replace(/ {2,}/g, ' ').replace(/^ /gm, '');
+const exact = (t: string) => VARIANTS.has(t) || /\d/.test(t);
+/**
+ * ¿Cada precio va junto al producto correcto? Devuelve qué está mal, o null.
+ * «256GB en [P1]» con el precio del de 512 es un error aunque ambos precios existan.
+ */
+export function quoteProblem(reply: string, products: ProductData[], inventory: ProductData[]): string | null {
+  const tags = [...reply.matchAll(TAG)];
+  if (!tags.length) return null;
+  const all = new Set(tokens(withoutTags(reply)));
+  const names = new Set(inventory.flatMap((p) => tokens(p.name)));
+  const key = (p: ProductData) => tokens(p.name).filter(exact);
+  const everything = (p: ProductData) => new Set(tokens(`${p.name} ${p.category} ${p.details}`));
+  const quoted = tags.map((m) => products[Number(m[1]) - 1]);
+  for (const [i, m] of tags.entries()) {
+    const p = quoted[i];
+    if (!p || !canQuote(p)) return 'usó una etiqueta de precio que no existe';
+    const full = `escribió el precio de «${p.name}» sin nombrarlo completo, con su modelo y capacidad`;
+    const before = reply.slice(i ? tags[i - 1]!.index + tags[i - 1]![0].length : 0, m.index);
+    const after = reply.slice(m.index + m[0].length, tags[i + 1]?.index).split(/[!?\n]|\.(?!\d)/)[0]!;
+    const near_ = new Set(tokens(`${before} ${after}`)); const own = everything(p);
+    const anchors = tokens(p.name).filter((t) => !exact(t) && !COMMON.has(t));
+    if (anchors.length && !anchors.some((t) => all.has(t))) return full;
+    for (const t of key(p)) if (!all.has(t) || (!near_.has(t) && quoted.some((q) => q && !key(q).includes(t)))) return full;
+    // Junto al precio no puede haber un modelo o capacidad de otro producto. «se» también es una palabra común.
+    const clause = before.split(/[!?\n;,:(]|\.(?!\d)|\bpero\b/).at(-1)!;
+    if (tokens(clause).some((t) => exact(t) && t !== 'se' && t.length > 1 && names.has(t) && !own.has(t))) return `puso junto a otro producto el precio de «${p.name}»`;
+    // Mismo nombre y distinto precio (nuevo y usado, por ejemplo): debe decir cuál es.
+    const same = (q: ProductData) => key(q).sort().join() === key(p).sort().join() && tokens(q.name).some((t) => anchors.includes(t));
+    for (const q of inventory) if (q !== p && q.price !== null && q.price !== p.price && same(q)) { const other = everything(q); if (![...own].some((t) => !other.has(t) && near_.has(t))) return `no aclaró de cuál «${p.name}» es el precio: hay otro parecido con un valor distinto (${[p.category, p.details].filter(Boolean).join(' · ') || 'sin detalles'})`; }
+  }
+  return null;
 }

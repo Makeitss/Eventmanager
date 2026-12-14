@@ -47,7 +47,9 @@ use the editor.
 - Every stage change is recorded in stage_history; recompute must never write a stage over one set by hand, even if it was set while computing.
 - contacts.custom_fields.name_locked means the team edited the name, so WhatsApp sync must not replace saved_name.
 - Calls are messages with type call_log (details in extra: outcome, duration, notes), saved only through saveCall; the CRM never carries or records audio. An unanswered call to the customer is not a reply, and an answered call from them is (attends in analysis/rules.ts).
+- Who attended a customer comes from who actually replied: recompute stores it in conversations.metrics.served (src/lib/served.ts); chats analyzed before that only show their line. Never present the assignee as the person who attended.
 - CHANCE in src/lib/pipeline.ts holds the closing odds behind the forecast; they are assumptions, so the UI must call it an estimate.
+- The customer list is paged in the database (CUSTOMER_PAGE); never load every customer in the browser.
 - Orders and catalog are out of the first version by the owner's decision.
 - Demo data shows only after an explicit toggle (localStorage flag) with a visible banner; signed-out /app shows a sign-in gate.
 
@@ -64,7 +66,7 @@ use the editor.
 
 ## AI copilot
 - The owner chose Groq and NVIDIA with keys entered in the CRM, as an explicit exception to the AI gateway rule; all calls go through ask() in src/lib/ai-providers.server.ts, which falls back to the next model. Keys are stored encrypted, never returned or logged.
-- The AI must never see or write prices: scrub() hides them from every prompt and any figure in a reply is rejected. Prices live only in the inventory, for the team.
+- By the owner's decision (Dec 2026) the AI may quote prices, only from the inventory and only as a tag ([P1]) that code replaces with the exact amount (quote in src/lib/inventory.ts). quoteProblem checks the tag sits next to the right product, variant and condition; any figure the AI writes itself is rejected. A product that is not in the inventory or has no price gets no answer. otherPrices (wholesale, credit) and costs never reach the AI, prices in training texts stay hidden by scrub(), and an automatic send is held if the price changed.
 - The AI must not invent: ai-writer.server.ts checks numbers (inventedNumbers), promises (unsupported), stock (unconfirmedStock) and asks a second model to verify. If a draft cannot be backed, it is saved as 'blocked' and nothing is sent. Keep every check; the prompt alone is not enough.
 - Inventory items are ai_knowledge_items rows with kind 'inventory' and a JSON content; spreadsheet cells are copied by code (the AI only labels columns) and cost columns are always dropped.
 - Drafts are created on the bridge's ai_tick event and sent when scheduled_send_at passes (ai-autopilot.server.ts), only if org and profile switches are on. needs_human, sensitive topics, 3 automatic replies in a row or a 15-minute delay always wait for a person. scheduled_send_at 9999-12-31 means "never by itself".

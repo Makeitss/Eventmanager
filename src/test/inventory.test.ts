@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availability, guessMapping, matchProducts, money, parseCsv, tableToProducts, unconfirmedStock, type ProductData } from '@/lib/inventory';
+import { availability, guessMapping, matchProducts, money, parseCsv, quote, quoteProblem, tableToProducts, unconfirmedStock, type ProductData } from '@/lib/inventory';
 
 const p = (name: string, details = '', category = ''): ProductData => ({ name, category, price: 1, otherPrices: '', available: true, stock: null, details });
 
@@ -43,4 +43,30 @@ it('nota cuando se ofrece algo que no está confirmado', () => {
   expect(unconfirmedStock('Tenemos el Galaxy S25 Ultra en gris.', items)).toEqual(['Galaxy S25 Ultra 256GB']);
   expect(unconfirmedStock('El iPhone 16 no está disponible. Tenemos el iPhone 16 Pro.', items)).toEqual([]);
   expect(unconfirmedStock('Sí, tenemos el iPhone 16.', items)).toEqual(['iPhone 16 128GB']);
+});
+
+describe('precios en la respuesta de Respi', () => {
+  const item = (name: string, price: number | null, details = '', available: boolean | null = true): ProductData => ({ name, category: '', price, otherPrices: 'Mayorista: $1.000.000', available, stock: null, details });
+  const list = [item('iPhone 16 Pro 256GB', 4_800_000), item('iPhone 16 Pro 512GB', 5_600_000), item('iPhone 16 Pro Max 256GB', 5_900_000), item('iPhone 15 128GB', 2_900_000, 'Color: Negro · Estado: Nuevo'), item('iPhone 15 128GB', 2_100_000, 'Color: Negro · Estado: Usado'), item('iPhone 14 128GB', 1_900_000, '', false), item('AirPods Pro 2', null)];
+  const problem = (s: string) => quoteProblem(s, list, list);
+  it('pone el valor exacto del inventario', () => {
+    expect(quote('El iPhone 16 Pro de 256GB está en [P1]. ¿Qué color prefieres?', list)).toBe('El iPhone 16 Pro de 256GB está en $4.800.000. ¿Qué color prefieres?');
+    expect(quote('Está en $[P1] COP', list)).toBe('Está en $4.800.000');
+  });
+  it('acepta el precio junto a su producto', () => {
+    expect(problem('El iPhone 16 Pro de 256 gigas está en [P1]. ¿Lo quieres en negro?')).toBeNull();
+    expect(problem('El iPhone 16 Pro está así: 256GB en [P1] y 512GB en [P2].')).toBeNull();
+    expect(problem('El iPhone 15 de 128GB nuevo está en [P4] y el usado en [P5].')).toBeNull();
+    expect(problem('Hola, ¿qué buscas?')).toBeNull();
+  });
+  it('rechaza precios cruzados, incompletos, agotados o inexistentes', () => {
+    expect(problem('El iPhone 16 Pro está así: 256GB en [P2] y 512GB en [P1].')).not.toBeNull();
+    expect(problem('El iPhone 16 Pro Max de 256GB está en [P1].')).not.toBeNull();
+    expect(problem('El iPhone 16 Pro está en [P1].')).not.toBeNull();
+    expect(problem('Está en [P1].')).not.toBeNull();
+    expect(problem('El iPhone 15 de 128GB está en [P5].')).not.toBeNull();
+    expect(problem('El iPhone 14 de 128GB está en [P6].')).not.toBeNull();
+    expect(problem('Los AirPods Pro 2 están en [P7].')).not.toBeNull();
+    expect(problem('El iPhone 17 está en [P20].')).not.toBeNull();
+  });
 });

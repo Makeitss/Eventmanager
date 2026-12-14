@@ -2,18 +2,16 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Download, RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { EXPORTS, MAX_DAYS, rangeInput, WHOLE, type ExportKind, type RangeInput } from '@/lib/admin';
-import { getDashboard, getExport } from '@/lib/admin.functions';
+import { MAX_DAYS, rangeInput, type RangeInput } from '@/lib/admin';
+import { getDashboard } from '@/lib/admin.functions';
 import { fmtSecs } from '@/lib/analysis/rules';
 import { lineTrouble } from '@/lib/crm/alerts';
 import { useAuth } from '@/lib/crm/auth';
 import { useLines, useOrgSettings } from '@/lib/crm/data';
 import { demoConversations } from '@/lib/crm/demo';
 import { buildReport, type LineTotals } from '@/lib/report';
-import { download } from '@/lib/crm/write-sheet';
+import { ExportDialog } from './export-dialog';
 
 const day = (daysAgo = 0) => new Date(Date.now() - 5 * 3_600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10);
 const time = (seconds: number | null) => (seconds === null ? '—' : fmtSecs(Math.round(seconds)));
@@ -96,25 +94,4 @@ function HourChart({ title, values, unit }: { title: string; values: number[]; u
 function BarList({ title, rows }: { title: string; rows: [string, number][] }) {
   const max = Math.max(1, ...rows.map(([, n]) => n));
   return <section className="chart-card" aria-label={title}><h2>{title}</h2>{!rows.length ? <p className="text-muted-foreground">Sin datos en este periodo.</p> : <ul className="bar-list">{rows.map(([label, n]) => <li key={label}><span title={label}>{label}</span><i><b style={{ width: `${(n / max) * 100}%` }}/></i><strong>{number(n)}</strong></li>)}</ul>}</section>;
-}
-
-function ExportDialog({ range, onClose }: { range: RangeInput; onClose: () => void }) {
-  const request = useServerFn(getExport); const lines = useLines(); const [kind, setKind] = useState<ExportKind>('conversaciones'); const [lineId, setLineId] = useState(range.lineId); const [busy, setBusy] = useState(false);
-  const whole = WHOLE.includes(kind); const missing = kind === 'mensajes' && !lineId;
-  async function run() {
-    setBusy(true); const r = await request({ data: { kind, range: { ...range, lineId } } }).catch(() => ({ ok: false as const, error: 'No se pudo crear el archivo. Revisa el periodo e intenta de nuevo.' })); setBusy(false);
-    if (!r.ok) { toast.error(r.error); return; }
-    download(r.data, kind === 'google');
-    if (r.data.partial) toast.warning('El archivo llegó al límite de filas: faltan datos. Elige un periodo más corto o una línea.'); else toast.success('Archivo descargado');
-    onClose();
-  }
-  return <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}><DialogContent>
-    <DialogHeader><DialogTitle>Exportar</DialogTitle><DialogDescription>El archivo tiene datos personales de tus clientes. La descarga queda registrada con tu nombre.</DialogDescription></DialogHeader>
-    <div className="member-form">
-      <label>Qué quieres descargar<select value={kind} onChange={(e) => setKind(e.target.value as ExportKind)}>{Object.entries(EXPORTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
-      <label>Línea<select value={lineId ?? ''} onChange={(e) => setLineId(e.target.value || null)}><option value="">{kind === 'mensajes' ? 'Elige una línea' : 'Todas las líneas'}</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-      <p className="text-muted-foreground">{whole ? 'Incluye la información completa, sin importar el periodo.' : `Periodo: ${range.from} a ${range.to}. Cámbialo en el Dashboard (máximo ${MAX_DAYS} días).`}</p>
-    </div>
-    <DialogFooter className="gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancelar</Button><Button disabled={busy || missing} onClick={() => void run()}><Download size={15}/>{busy ? 'Preparando…' : 'Descargar'}</Button></DialogFooter>
-  </DialogContent></Dialog>;
 }

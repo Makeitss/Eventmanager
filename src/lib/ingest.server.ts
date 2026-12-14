@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { Database, Json } from '@/integrations/supabase/types';
 import { attends, analyze, DEFAULT_CONFIG, followUpPriority, isAuto, opportunityScore, TYPE_LABEL, type Config, type Msg } from './analysis/rules';
+import { servedBy } from './served';
 
 type Client = SupabaseClient<Database>;
 type Tables = Database['public']['Tables'];
@@ -184,14 +185,14 @@ export async function loadConfig(db: Client, orgId: string): Promise<Required<Co
 
 export async function recompute(db: Client, conversationId: string, config: Required<Config>, extra: ConversationUpdate = {}, now = Math.floor(Date.now() / 1000), byUser: string | null = null) {
   const [stored, current] = await Promise.all([
-    db.from('messages').select('t,from_me,type,body,duration,extra,ack').eq('conversation_id', conversationId).order('t', { ascending: false }).limit(MAX_ANALYZED),
+    db.from('messages').select('t,from_me,type,body,duration,extra,ack,source,sender_user_id').eq('conversation_id', conversationId).order('t', { ascending: false }).limit(MAX_ANALYZED),
     db.from('conversations').select('stage,stage_source,stage_evidence,contact_id,temperature,first_t').eq('id', conversationId).single(),
   ]);
   check(stored.error ?? current.error);
   // Un mensaje que no se pudo enviar no le respondió nada al cliente.
   const rows = (stored.data ?? []).filter((m) => !(m.from_me && m.ack === -1));
   if (!rows.length) return;
-  const messages: Msg[] = rows.map((m) => ({ ...m, t: seconds(m.t), extra: m.extra as NonNullable<Msg['extra']> | null }));
+  const messages = rows.map((m) => ({ ...m, t: seconds(m.t), extra: m.extra as NonNullable<Msg['extra']> | null }));
   const a = analyze(messages, {}, config, now);
   const before = current.data!;
   // Una etapa puesta a mano (por ejemplo, "Venta cerrada") manda sobre las reglas.
@@ -211,7 +212,7 @@ export async function recompute(db: Client, conversationId: string, config: Requ
     metrics: {
       n_in: a.n_in, n_out: a.n_out, n_out_auto: a.n_out_auto, n_audio: a.n_audio, n_media: a.n_media, n_calls: a.n_calls, n_calls_in: a.n_calls_in, n_calls_out: a.n_calls_out, n_calls_missed_in: a.n_calls_missed_in, call_secs: a.call_secs,
       first_response_sec: a.first_response_sec, avg_response_sec: a.avg_response_sec, median_response_sec: a.median_response_sec, max_response_sec: a.max_response_sec, n_responses: a.n_responses, sla_breaches: a.sla_breaches,
-      avg_customer_response_sec: a.avg_customer_response_sec, duration_sec: a.duration_sec,
+      avg_customer_response_sec: a.avg_customer_response_sec, duration_sec: a.duration_sec, served: servedBy(messages).map((s) => ({ ...s })),
     },
     updated_at: new Date().toISOString(), ...extra,
   }).eq('id', conversationId);

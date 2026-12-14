@@ -1,8 +1,9 @@
 // Dashboard y exportes. Solo servidor. Se lee con el cliente del usuario: la RLS sigue decidiendo qué ve.
-import { actor, audit, CommerceError, type Session } from './commerce.server';
+import { actor, audit, CommerceError, type Session, listPeople } from './commerce.server';
 import { businessSeconds, fmtCop, fmtSecs, HOT_STAGES, TYPE_LABEL, type Config } from './analysis/rules';
 import { CONSENT, EXPORTS, WHOLE, type Cell, type ExportFile, type ExportKind, type RangeInput, type Sheet } from './admin';
 import { CONTACTED } from './commerce';
+import { attendedBy, readServed } from './served';
 import { callInfo, describeCall, isMissed, type CallRow } from './calls';
 import { loadConfig } from './ingest.server';
 import { buildReport, type Report, type ReportChat } from './report';
@@ -26,7 +27,7 @@ async function readAll<T>(max: number, page: (from: number, to: number) => Promi
 const bounds = (r: RangeInput) => ({ start: `${r.from}T05:00:00.000Z`, end: new Date(Date.parse(`${r.to}T05:00:00.000Z`) + 86_400_000).toISOString() });
 const numbers = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, number | null>;
 
-const CHAT = 'id,line_id,contact_id,stage,main_topic,products,models,payments,cities,prices,wholesale,first_t,last_t,last_from_me,last_message_preview,unread_count,waiting,waiting_since,waiting_sec,cold,auto_summary,metrics,opportunity_score,opportunity_level,follow_up_priority,contacts(display_name,phone,email,cities,tags,do_not_contact)' as const;
+const CHAT = 'id,line_id,contact_id,stage,main_topic,products,models,payments,cities,prices,wholesale,first_t,last_t,last_from_me,last_message_preview,unread_count,waiting,waiting_since,waiting_sec,cold,auto_summary,metrics,opportunity_score,opportunity_level,follow_up_priority,assigned_to,contacts(display_name,phone,email,cities,tags,do_not_contact,consent_status)' as const;
 function readChats(s: Session, lineId: string | null, period?: { start: string; end: string }) {
   return readAll(MAX_CHATS, (from, to) => {
     let q = s.mine.from('conversations').select(CHAT);
@@ -136,7 +137,7 @@ const NEXT: Record<string, string> = { 'Visita agendada': 'Confirmar la visita',
 const CHAT_HEAD = ['Línea', 'Número', 'Nombre', 'Etapa', 'Tema', 'Productos', 'Modelos', 'Mayorista', 'Forma de pago', 'Ciudad', 'Precios cotizados', 'Sin leer', 'Esperando', 'Espera (horario laboral)', 'Fría', 'Inicio', 'Último mensaje', 'Duración', '1.ª respuesta', 'Respuesta promedio', 'Respuesta máxima', 'Fuera de SLA', 'Mensajes del cliente', 'Mensajes del asesor', 'Automáticos', 'Notas de voz', 'Llamadas', 'Llamadas perdidas', 'Etiquetas', 'Resumen'];
 const FOLLOW_HEAD = ['Prioridad', 'Nombre', 'Teléfono', 'Abrir chat', 'Etapa', 'Esperando (h)', 'Tema', 'Productos', 'Modelos', 'Precio', 'Último contacto', 'Último mensaje de', 'Último mensaje', 'Resumen', '¿Contactado?', 'Fecha de contacto', 'Resultado / notas'];
 const BEST_HEAD = ['Puntaje', 'Nivel', 'Nombre', 'Teléfono', 'Abrir chat', 'Etapa', 'Por qué puede cerrar', 'Acción sugerida', 'Precio', 'Último contacto', 'Último mensaje', '¿Contactado?', 'Resultado / notas'];
-const CLIENT_HEAD = ['Nombre', 'Teléfono', 'Correo', 'Líneas', 'Conversaciones', 'Etapa más reciente', 'Mayorista', 'Productos', 'Modelos', 'Formas de pago', 'Ciudades', 'Etiquetas', 'Primer contacto', 'Último contacto', 'No contactar'];
+const CLIENT_HEAD = ['Nombre', 'Teléfono', 'Correo', 'Lo atendió', 'Responsable', 'Líneas', 'Conversaciones', 'Etapa más reciente', 'Mayorista', 'Productos', 'Modelos', 'Formas de pago', 'Ciudades', 'Etiquetas', 'Primer contacto', 'Último contacto', 'No contactar', 'Autorización de datos'];
 
 export async function exportFile(s: Session, kind: ExportKind, range: RangeInput): Promise<ExportFile> {
   const org = await adminOnly(s);
@@ -186,9 +187,11 @@ export async function exportFile(s: Session, kind: ExportKind, range: RangeInput
       const rows = everyone.filter(([c]) => c!.contacts?.phone && !c!.contacts.do_not_contact).map((own): Cell[] => [nameOf(own[0]!), '', [own[0]!.stage, all(own, (c) => c.models)].filter(Boolean).join(' · '), ['Clientes ALVAGARA', ...linesOf(own).map((l) => `Clientes ${l}`)].join(' ::: '), 'Mobile', phoneOf(own[0]!.contacts!.phone)]);
       sheets = [{ name: 'Contactos', rows: [['First Name', 'Last Name', 'Notes', 'Labels', 'Phone 1 - Label', 'Phone 1 - Value'], ...rows] }];
     } else {
+      const team = await listPeople(s); const person = (id: string) => team.find((p) => p.id === id)?.name ?? 'Otra persona';
+      const served = (own: Chat[]) => attendedBy(own.map((c) => ({ lineId: c.line_id, lastT: c.last_t, served: readServed(c.metrics) })), lineName, person).map((a) => a.name).join(', ');
       const rows = everyone.map((own): Cell[] => {
         const c = own[0]!;
-        return [nameOf(c), phoneOf(c.contacts?.phone), c.contacts?.email ?? '', linesOf(own).join(', '), own.length, c.stage, yes(own.some((x) => x.wholesale)), all(own, (x) => x.products), all(own, (x) => x.models), all(own, (x) => x.payments), list([...(c.contacts?.cities ?? []), ...own.flatMap((x) => x.cities ?? [])]), list(c.contacts?.tags), when(own.flatMap((x) => x.first_t ?? []).sort()[0] ?? null), when(c.last_t), yes(c.contacts?.do_not_contact)];
+        return [nameOf(c), phoneOf(c.contacts?.phone), c.contacts?.email ?? '', served(own), list(own.map((x) => (x.assigned_to ? person(x.assigned_to) : null))), linesOf(own).join(', '), own.length, c.stage, yes(own.some((x) => x.wholesale)), all(own, (x) => x.products), all(own, (x) => x.models), all(own, (x) => x.payments), list([...(c.contacts?.cities ?? []), ...own.flatMap((x) => x.cities ?? [])]), list(c.contacts?.tags), when(own.flatMap((x) => x.first_t ?? []).sort()[0] ?? null), when(c.last_t), yes(c.contacts?.do_not_contact), CONSENT[(c.contacts?.consent_status ?? 'unknown') as keyof typeof CONSENT] ?? ''];
       });
       sheets = [{ name: 'Clientes', rows: [CLIENT_HEAD, ...rows] }, { name: 'Por línea', rows: [['Línea', 'Clientes'], ...lines.map((l): Cell[] => [lineName(l.id), everyone.filter((own) => own.some((c) => c.line_id === l.id)).length])] }];
     }

@@ -2,10 +2,13 @@
 // El puente da el pulso (evento ai_tick): sin puente tampoco se podría enviar, así que no hace falta otro reloj.
 import { deliver, expireDrafts, draftFor, latestMessage, NEVER } from './ai.server';
 import { pausedLines } from './admin.server';
+import { figures } from './ai';
 import { AiError } from './ai-providers.server';
 import { findProfile } from './ai-writer.server';
 import { inBusinessHours } from './analysis/rules';
 import { loadConfig, type IngestLine } from './ingest.server';
+import { canQuote } from './inventory';
+import { listProducts } from './inventory.server';
 import type { Session } from './ai.server';
 
 type Client = Session['admin'];
@@ -47,6 +50,9 @@ async function sendDue(db: Client, line: IngestLine, now: number) {
     const streak = mine.findIndex((m) => m.source !== 'ai_auto_sent');
     const late = now - Date.parse(draft.scheduled_send_at) > LATE;
     if (draft.needs_human || chat.data!.ai_mode === 'off' || late || (streak === -1 ? mine.length : streak) >= MAX_IN_A_ROW) { await hold(); continue; }
+    // El precio pudo cambiar en el inventario mientras corría el contador.
+    const said = [...figures(draft.body)];
+    if (said.length) { const prices = new Set((await listProducts(db, line.org_id)).filter(canQuote).map((p) => String(p.price))); if (said.some((f) => !prices.has(f))) { await hold(); continue; } }
     if (line_.data!.status !== 'online' || !line_.data!.send_enabled) continue; // Se intenta en el próximo pulso.
     // El contador pudo alargarse porque alguien empezó a escribir: se toma solo si sigue vencido.
     const claim = await db.from('ai_drafts').update({ status: 'auto_sent', final_body: draft.body, resolved_at: new Date(now).toISOString() }).eq('id', draft.id).eq('status', 'pending').lte('scheduled_send_at', new Date(now).toISOString()).select('id');

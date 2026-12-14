@@ -4,7 +4,7 @@ CRM de WhatsApp en español de Colombia. El código de la primera versión está
 
 ## Qué hace
 - **Bandeja:** recibe y envía texto, con búsqueda, filtros, notas, asignación, etapas y seguimientos. Las fotos, audios y documentos solo se ven como etiqueta.
-- **Respi:** redacta respuestas sin precios y sin inventar (Groq, con NVIDIA de respaldo). Una persona las envía o, si el contador está encendido, salen al vencer. Se pausa por chat, por línea o para todos.
+- **Respi:** redacta respuestas sin inventar y solo da precios del inventario (Groq, con NVIDIA de respaldo). Una persona las envía o, si el contador está encendido, salen al vencer. Se pausa por chat, por línea o para todos.
 - **Inventario:** se carga desde Excel, CSV o texto y le muestra al asesor el precio del producto que menciona el cliente.
 - **Dashboard y exportes:** tiempos, horas de movimiento, etapas y seis descargas (solo el administrador).
 - **Avisos:** clientes esperando y líneas caídas, mientras respondo esté abierto.

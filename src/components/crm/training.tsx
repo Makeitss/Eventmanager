@@ -42,7 +42,7 @@ const PROVIDER_INFO: Record<Provider, { name: string; placeholder: string }> = {
 function Connection({ data, who, save }: Part) {
   return <Section title="Conexión con la IA" hint="Si una IA se cae o llega a su límite, responde la otra. Conviene tener las dos.">
     {PROVIDERS.map((p) => <KeyRow key={p} provider={p} data={data} who={who} save={save}/>)}
-    <p className="training-help">Las claves se comprueban, se guardan cifradas y no se vuelven a mostrar. Los mensajes del chat se envían a estos proveedores; antes se ocultan correos, celulares, cédulas, tarjetas y precios.</p>
+    <p className="training-help">Las claves se comprueban, se guardan cifradas y no se vuelven a mostrar. Los mensajes del chat se envían a estos proveedores; antes se ocultan correos, celulares, cédulas y tarjetas.</p>
   </Section>;
 }
 function KeyRow({ provider, data, who, save }: Part & { provider: Provider }) {
@@ -116,7 +116,7 @@ function KnowledgeDialog({ item, who, onClose, onSave }: { item: Knowledge | nul
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
     setBusy(true); const ok = await onSave(parsed.data, 'Dato guardado'); setBusy(false); if (ok) onClose();
   }
-  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent><DialogHeader><DialogTitle>{item ? 'Editar dato' : 'Nuevo dato'}</DialogTitle><DialogDescription>Los precios van en Inventario: Respi no los ve ni los escribe.</DialogDescription></DialogHeader><form className="member-form" onSubmit={(e) => void submit(e)}>
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent><DialogHeader><DialogTitle>{item ? 'Editar dato' : 'Nuevo dato'}</DialogTitle><DialogDescription>Los precios van en Inventario: los que escribas aquí, Respi no los usa.</DialogDescription></DialogHeader><form className="member-form" onSubmit={(e) => void submit(e)}>
     <label>Tipo<select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as Knowledge['kind'] })}>{Object.entries(KINDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Título<input required maxLength={150} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}/></label><label className="training-field">Contenido<textarea required rows={5} maxLength={4000} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })}/></label>{error && <div role="alert" className="form-error">{error}</div>}
     <DialogFooter className="gap-2"><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancelar</Button><Button type="submit" disabled={busy}>Guardar</Button></DialogFooter></form></DialogContent></Dialog>;
 }
