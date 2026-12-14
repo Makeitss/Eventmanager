@@ -72,6 +72,7 @@ use the editor.
 - Drafts are created on the bridge's ai_tick event and sent when scheduled_send_at passes (ai-autopilot.server.ts), only if org and profile switches are on. needs_human, sensitive topics, 3 automatic replies in a row or a 15-minute delay always wait for a person. scheduled_send_at 9999-12-31 means "never by itself".
 - A draft is claimed by changing its status before sending, and its id is the client_msg_id, so it can never go out twice. Any new message makes it stale (expireDrafts).
 - Advice for the advisor (advise in ai-writer.server.ts) is never stored or sent; its suggested message passes the same checks and only fills the text box.
+- Respi lives in the side panel of the inbox (tabs Respi / Cliente), never over the text box; when the panel is not visible, RespiStatus next to the text box must keep showing the automatic-send countdown.
 - The advisor can ask Respi to look up a technical spec on the internet (investigate + research.server.ts: Groq browser_search, then Wikipedia). Only product and detail leave the CRM, never chat text. The quoted evidence must appear in the opened page (cited), the source link is always shown, and prices, stock or policies are never researched. Automatic replies do not use it.
 - Emails, phones, ids and cards are redacted before calling a provider.
 

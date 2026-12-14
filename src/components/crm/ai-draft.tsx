@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { CircleAlert, CirclePause, Lightbulb, MessageCircleQuestion, PenLine, RefreshCw, Send, ShieldCheck, Sparkles, Timer, Trash2, X } from 'lucide-react';
+import { CircleAlert, CirclePause, Lightbulb, PenLine, RefreshCw, Send, ShieldCheck, Sparkles, Timer, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
@@ -41,20 +41,25 @@ function Countdown({ at }: { at: number }) {
   return <span className="draft-timer" role="timer"><Timer size={13}/>{left ? `Se envía solo en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Enviando en unos segundos…'}</span>;
 }
 
-/** Borrador de Respi para este chat. `blocked` explica por qué no se puede enviar ahora. */
-export function AiDraft({ chatId, blocked, onUse }: { chatId: string; blocked: string | undefined; onUse: (text: string) => void }) {
+/** Acceso a Respi junto al cuadro de texto cuando su panel no está a la vista. El contador se ve siempre: un envío automático nunca pasa inadvertido. */
+export function RespiStatus({ chatId, onOpen }: { chatId: string; onOpen: () => void }) {
+  const { data } = useDraft(chatId); const draft = data?.draft;
+  return <Button size="sm" variant="ghost" className={`respi-status ${draft ? 'ready' : ''}`} title="Abrir a Respi" onClick={onOpen}><Sparkles size={13}/>{draft?.sendAt ? <Countdown at={draft.sendAt}/> : draft ? (draft.silent ? 'Respi: este es tuyo' : 'Respi: borrador listo') : 'Respi'}</Button>;
+}
+
+/** Panel de Respi para este chat: borrador y consejos. `blocked` explica por qué no se puede enviar ahora. */
+export function AiDraft({ chatId, blocked, onUse, onWrite }: { chatId: string; blocked: string | undefined; onUse: (text: string) => void; onWrite: () => void }) {
   const { data } = useDraft(chatId); const draft = data?.draft; const client = useQueryClient();
   const ask = useServerFn(suggestReply); const send = useServerFn(sendAiDraft); const discard = useServerFn(discardAiDraft); const hold = useServerFn(holdAiDraft); const stop = useServerFn(stopAiCountdown); const toggle = useServerFn(setChatAi);
   const [busy, setBusy] = useState<'ask' | 'send' | 'other' | null>(null); const [instruction, setInstruction] = useState('');
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null); // Se descarta solo si llega otro borrador.
   const [hidden, setHidden] = useState(''); // Borrador que se apartó para escribir a mano.
-  const [advising, setAdvising] = useState(false);
   const text = draft ? (edit?.id === draft.id ? edit.text : draft.body) : '';
   const box = useRef<HTMLDivElement>(null); const heldAt = useRef(0); const counting = draft?.sendAt ? draft.id : null;
   const refresh = () => client.invalidateQueries({ queryKey: ['crm-draft', chatId] });
   // Mientras alguien escribe en este chat, en el borrador o en el cuadro normal, el contador espera.
   useEffect(() => {
-    const column = box.current?.closest('.chat-column'); if (!column || !counting) return;
+    const column = box.current?.closest('.inbox-workspace'); if (!column || !counting) return;
     const typing = (e: Event) => { if (!(e.target instanceof HTMLTextAreaElement) || Date.now() - heldAt.current < HOLD_EVERY) return; heldAt.current = Date.now(); void hold({ data: { draftId: counting } }).then(refresh, () => undefined); };
     column.addEventListener('input', typing); return () => column.removeEventListener('input', typing);
   }, [counting]);
@@ -69,21 +74,21 @@ export function AiDraft({ chatId, blocked, onUse }: { chatId: string; blocked: s
   }
   const generate = () => run('ask', () => ask({ data: { conversationId: chatId, instruction } }));
   const pause = (on: boolean) => run('other', () => toggle({ data: { conversationId: chatId, on } }));
-  const askButton = <Button variant="ghost" size="sm" onClick={() => setAdvising(true)}><MessageCircleQuestion size={14}/>Pedir consejo</Button>;
   const counter = draft?.sendAt && <><Countdown at={draft.sendAt}/><Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run('other', () => stop({ data: { draftId: draft.id } }))}><CirclePause size={14}/>Detener</Button></>;
-  // Sigue aquí con el borrador en cuenta regresiva a la vista: no se puede enviar sin que el asesor lo note.
-  if (advising) return <div className="ask-wrap" ref={box}><AskRespi chatId={chatId} onClose={() => setAdvising(false)} onUse={(t) => { onUse(t); if (draft) setHidden(draft.id); setAdvising(false); }}/>{counter && <div className="draft-ask">{counter}</div>}</div>;
   const tip = draft && (draft.next || draft.missing.length > 0) && <p className="draft-guide"><Lightbulb size={13}/><span>{draft.next && <><strong>Cómo decirlo:</strong> {draft.next}</>}{draft.missing.length > 0 && <> <strong>Falta saber:</strong> {draft.missing.join(', ')}.</>}</span></p>;
-  if (data?.off) return <div className="draft-ask" ref={box}><span>Respi está en pausa en este chat.</span><Button variant="outline" size="sm" disabled={!!busy} onClick={() => void pause(true)}><Sparkles size={14}/>Activar</Button>{askButton}</div>;
-  if (!draft) return <div className="draft-ask" ref={box}><Button variant="outline" size="sm" disabled={!!busy} onClick={() => void generate()}><Sparkles size={14}/>{busy === 'ask' ? 'Respi está escribiendo…' : 'Pedir borrador a Respi'}</Button>{askButton}</div>;
-  if (draft.silent) return <div className="draft-silent" ref={box}><div className="draft-alert" role="note"><CircleAlert size={14}/><span><strong>Este lo respondes tú.</strong> {draft.reason}</span><Button variant="ghost" size="icon" title="Quitar este aviso" aria-label="Quitar este aviso" disabled={!!busy} onClick={() => void run('other', () => discard({ data: { draftId: draft.id } }))}><X size={15}/></Button></div>{tip}<div className="draft-silent-actions"><Button variant="outline" size="sm" onClick={() => setAdvising(true)}><MessageCircleQuestion size={14}/>Pedir consejo</Button></div></div>;
-  if (hidden === draft.id) return <div className="draft-ask" ref={box}><Button variant="outline" size="sm" onClick={() => setHidden('')}><Sparkles size={14}/>Ver borrador de Respi</Button>{askButton}{counter}</div>;
-  return <div className="draft-preview ai-draft" ref={box}>
-    <div className="draft-heading"><span><Respi mood={busy === 'ask' ? 'loading' : 'thinking'}/><strong>Borrador de Respi</strong></span><div className="draft-actions">{askButton}<Button variant="ghost" size="sm" onClick={() => setHidden(draft.id)}><PenLine size={14}/>Escribir yo</Button><Button variant="ghost" size="icon" title="Pausar a Respi en este chat" aria-label="Pausar a Respi en este chat" disabled={!!busy} onClick={() => void pause(false)}><CirclePause size={14}/></Button><Button variant="ghost" size="icon" title="Descartar borrador" aria-label="Descartar borrador" disabled={!!busy} onClick={() => void run('other', () => discard({ data: { draftId: draft.id } }))}><Trash2 size={14}/></Button></div></div>
-    <div className="draft-body">{draft.needsHuman && <div className="draft-alert" role="note"><CircleAlert size={14}/><span><strong>Revísalo antes de enviar.</strong> {draft.reason}</span></div>}
-      <textarea aria-label="Texto del borrador" rows={3} maxLength={MAX_TEXT} disabled={!!busy} value={text} onChange={(e) => setEdit({ id: draft.id, text: e.target.value })}/>
-      {tip}
-      <div className="draft-redo"><input aria-label="Cómo cambiar el borrador" maxLength={300} placeholder="Pide un cambio: más corto, más formal…" value={instruction} disabled={!!busy} onChange={(e) => setInstruction(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void generate(); } }}/><Button variant="outline" size="sm" disabled={!!busy} onClick={() => void generate()}><RefreshCw size={13}/>{busy === 'ask' ? 'Escribiendo…' : 'Otra versión'}</Button></div></div>
-    <div className="draft-bottom"><span>{draft.sendAt && !blocked ? <><Countdown at={draft.sendAt}/><Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run('other', () => stop({ data: { draftId: draft.id } }))}>Detener</Button></> : <><ShieldCheck size={12}/>{blocked ?? 'Solo se envía si tú lo apruebas'}</>}</span><Button size="sm" disabled={!!busy || !!blocked || !text.trim()} title={blocked} onClick={() => void run('send', async () => { const r = await send({ data: { draftId: draft.id, text: text.trim() } }); return r.ok ? r.data : r; })}>{busy === 'send' ? 'Enviando…' : text.trim() === draft.body ? 'Enviar borrador' : 'Enviar editado'}<Send size={13}/></Button></div>
-  </div>;
+  const view = () => {
+    if (data?.off) return <div className="draft-ask"><span>Respi está en pausa en este chat.</span><Button variant="outline" size="sm" disabled={!!busy} onClick={() => void pause(true)}><Sparkles size={14}/>Activar</Button></div>;
+    if (!draft) return <div className="draft-ask"><Button variant="outline" size="sm" disabled={!!busy} onClick={() => void generate()}><Sparkles size={14}/>{busy === 'ask' ? 'Respi está escribiendo…' : 'Pedir borrador a Respi'}</Button></div>;
+    if (draft.silent) return <div className="draft-silent"><div className="draft-alert" role="note"><CircleAlert size={14}/><span><strong>Este lo respondes tú.</strong> {draft.reason}</span><Button variant="ghost" size="icon" title="Quitar este aviso" aria-label="Quitar este aviso" disabled={!!busy} onClick={() => void run('other', () => discard({ data: { draftId: draft.id } }))}><X size={15}/></Button></div>{tip}</div>;
+    if (hidden === draft.id) return <div className="draft-ask"><Button variant="outline" size="sm" onClick={() => setHidden('')}><Sparkles size={14}/>Ver borrador de Respi</Button>{counter}</div>;
+    return <div className="draft-preview ai-draft">
+      <div className="draft-heading"><span><Respi mood={busy === 'ask' ? 'loading' : 'thinking'}/><strong>Borrador</strong></span><div className="draft-actions"><Button variant="ghost" size="sm" onClick={() => { setHidden(draft.id); onWrite(); }}><PenLine size={14}/>Escribir yo</Button><Button variant="ghost" size="icon" title="Pausar a Respi en este chat" aria-label="Pausar a Respi en este chat" disabled={!!busy} onClick={() => void pause(false)}><CirclePause size={14}/></Button><Button variant="ghost" size="icon" title="Descartar borrador" aria-label="Descartar borrador" disabled={!!busy} onClick={() => void run('other', () => discard({ data: { draftId: draft.id } }))}><Trash2 size={14}/></Button></div></div>
+      <div className="draft-body">{draft.needsHuman && <div className="draft-alert" role="note"><CircleAlert size={14}/><span><strong>Revísalo antes de enviar.</strong> {draft.reason}</span></div>}
+        <textarea aria-label="Texto del borrador" rows={4} maxLength={MAX_TEXT} disabled={!!busy} value={text} onChange={(e) => setEdit({ id: draft.id, text: e.target.value })}/>
+        {tip}
+        <div className="draft-redo"><input aria-label="Cómo cambiar el borrador" maxLength={300} placeholder="Cámbialo: más corto…" value={instruction} disabled={!!busy} onChange={(e) => setInstruction(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void generate(); } }}/><Button variant="outline" size="icon" title="Otra versión" aria-label="Otra versión" disabled={!!busy} onClick={() => void generate()}><RefreshCw size={14} className={busy === 'ask' ? 'animate-spin' : ''}/></Button></div></div>
+      <div className="draft-bottom"><span>{draft.sendAt && !blocked ? <><Countdown at={draft.sendAt}/><Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run('other', () => stop({ data: { draftId: draft.id } }))}>Detener</Button></> : <><ShieldCheck size={12}/>{blocked ?? 'Solo se envía si tú lo apruebas'}</>}</span><Button size="sm" disabled={!!busy || !!blocked || !text.trim()} title={blocked} onClick={() => void run('send', async () => { const r = await send({ data: { draftId: draft.id, text: text.trim() } }); return r.ok ? r.data : r; })}>{busy === 'send' ? 'Enviando…' : text.trim() === draft.body ? 'Enviar borrador' : 'Enviar editado'}<Send size={13}/></Button></div>
+    </div>;
+  };
+  return <div className="respi-panel" ref={box}><AskRespi chatId={chatId} onUse={(t) => { onUse(t); if (draft) setHidden(draft.id); }}>{view()}</AskRespi></div>;
 }
