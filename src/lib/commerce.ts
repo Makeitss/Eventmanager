@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { stages } from './crm/demo';
+import { stages } from './crm/models';
 
 const id = z.string().uuid();
 const short = (max: number) => z.string().trim().max(max);

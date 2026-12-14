@@ -7,13 +7,13 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/lib/crm/auth';
-import { demoTeam, memberInput, memberUpdate, ROLES, type TeamData, type TeamMember } from '@/lib/team';
+import { memberInput, memberUpdate, ROLES, type TeamData, type TeamMember } from '@/lib/team';
 import { createTeamMember, getTeam, resetTeamPassword, updateTeamMember } from '@/lib/team.functions';
 
 const FAILED = { ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' };
 
 export function Team() {
-  const { user, role, demo, setViewAs } = useAuth();
+  const { user, role, setViewAs } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const loadTeam = useServerFn(getTeam);
@@ -28,7 +28,7 @@ export function Team() {
       return r.data;
     },
   });
-  const team = user ? loaded : demo ? demoTeam : undefined;
+  const team = loaded;
   const [editing, setEditing] = useState<TeamMember | 'new' | null>(null);
   const [resetting, setResetting] = useState<TeamMember | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,6 @@ export function Team() {
         <div><h1>Equipo</h1><p>Quién entra a respondo y qué chats puede ver.</p></div>
         <Button disabled={!user || !team} onClick={() => setEditing('new')}><UserPlus size={16}/>Crear cuenta</Button>
       </div>
-      {demo && <p className="settings-message">Vista de ejemplo: puedes probar «Ver como», pero no crear ni cambiar cuentas.</p>}
       {error ? <p role="alert" className="settings-message">{error.message}</p> : !team ? <p className="settings-message">Cargando equipo…</p> : (
         <div className="table-scroll">
           <table className="crm-table">

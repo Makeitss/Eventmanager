@@ -1,6 +1,6 @@
 # Checklist de funciones · ALVAGARA
 
-Estado del código. «Implementado» quiere decir probado con datos ficticios y una base simulada; falta comprobarlo con la base real y un WhatsApp real.
+Estado del código. Las pruebas automáticas usan datos aislados; la aplicación y la base de producción no incluyen datos ficticios. Falta comprobar la recepción y el envío con un WhatsApp real.
 
 | Código | Función | Estado | Dónde / pendiente |
 |---|---|---|---|
@@ -96,5 +96,5 @@ Estado del código. «Implementado» quiere decir probado con datos ficticios y 
 
 ## Verificación
 - Pruebas automáticas, tipos y compilación correctos. Las 5 pruebas de permisos contra la base real están sin ejecutar.
-- Probado con base y WhatsApp simulados: recepción, envío, borradores, contador, exportes, borrado de datos y permisos por rol.
+- Las pruebas aisladas cubren recepción, envío, borradores, contador, exportes, borrado de datos y permisos por rol.
 - Sin probar: un celular real, el puente en un servidor y correos de recuperación.

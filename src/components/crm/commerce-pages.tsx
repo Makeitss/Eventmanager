@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/crm/auth';
 import { dueGroup, useCanEdit, usePeople, useTasks, type Due } from '@/lib/crm/commerce';
 import { PAGE, useConversations } from '@/lib/crm/data';
-import { interestLabel, NO_DATA, pricesLabel } from '@/lib/crm/demo';
+import { interestLabel, NO_DATA, pricesLabel } from '@/lib/crm/models';
 import { CallsReport } from './calls';
 import { TaskDialog, TaskItem } from './client-tools';
 import { StageBadge } from './inbox';
@@ -20,7 +20,7 @@ export function FollowUp() {
   const urgent = useConversations({ sort: 'prioridad', limit: PAGE });
   return <main className="standard-page"><PageHeading title="Seguimiento" subtitle="Lo que hay que hacer hoy, las llamadas y los chats que necesitan atención.">{canEdit && <Button onClick={() => setAdding(true)}><Plus size={16}/>Nuevo recordatorio</Button>}</PageHeading>
     <div className="table-toolbar"><div className="task-filters">{(['pendientes', 'completados', 'llamadas'] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? 'secondary' : 'ghost'} aria-pressed={tab === t} onClick={() => setTab(t)}>{t.charAt(0).toUpperCase() + t.slice(1)}</Button>)}</div>{user && tab !== 'llamadas' && <select className="inline-select" aria-label="Responsable" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Todo el equipo</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div>
-    {tab === 'llamadas' ? <CallsReport/> : <>{!user ? <p className="settings-message">La demostración no guarda seguimientos.</p> : error ? <p role="alert">No se pudieron cargar los seguimientos.</p> : isLoading ? <p>Cargando…</p> : !tasks.length ? <p className="settings-message">{done ? 'Todavía no hay seguimientos completados.' : 'No hay seguimientos pendientes. Puedes crearlos desde aquí o desde la ficha de cada chat.'}</p>
+    {tab === 'llamadas' ? <CallsReport/> : <>{error ? <p role="alert">No se pudieron cargar los seguimientos.</p> : isLoading ? <p>Cargando…</p> : !tasks.length ? <p className="settings-message">{done ? 'Todavía no hay seguimientos completados.' : 'No hay seguimientos pendientes. Puedes crearlos desde aquí o desde la ficha de cada chat.'}</p>
       : done ? <div className="task-list">{tasks.map((t) => <TaskItem key={t.id} task={t} showCustomer/>)}</div>
       : GROUPS.map((g) => { const group = tasks.filter((t) => dueGroup(t.dueAt) === g); return group.length > 0 && <section key={g}><h2 className="section-title">{g} · {group.length}</h2><div className="task-list">{group.map((t) => <TaskItem key={t.id} task={t} showCustomer/>)}</div></section>; })}
     <h2 className="section-title">Chats por prioridad</h2>

@@ -1,9 +1,9 @@
 # respondo · CRM ALVAGARA
 ## Solicitud actual
-- [ ] Retirar el modo demostración y todas las conversaciones, clientes, mensajes y líneas ficticias.
-- [ ] Conservar cuentas, roles, organización, ajustes, inventario y entrenamiento real de Respi.
-- [ ] Permitir registrar líneas reales y comprobar el CRM vacío con los permisos intactos.
-- [ ] Publicar solo después de verificar esta limpieza; la sincronización del commit externo 2d4efef sigue sin confirmarse aquí.
+- [x] Retirar el modo demostración y todas las conversaciones, clientes, mensajes y líneas ficticias.
+- [x] Conservar cuentas, roles, organización, ajustes, inventario y entrenamiento real de Respi.
+- [x] Permitir registrar líneas reales y comprobar el CRM vacío con los permisos intactos.
+- [ ] Publicar esta limpieza cuando se confirme la sincronización del commit externo 2d4efef, aún no disponible aquí.
 
 ## Desarrollo del CRM
 - [x] Identidad reforzada: logo protagonista, lenguaje de conversaciones y marca coherente en páginas públicas, acceso y CRM.

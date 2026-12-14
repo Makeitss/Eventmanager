@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -16,17 +15,11 @@ interface AccessRequest {
   reviewed: boolean;
 }
 
-const demoRequests: AccessRequest[] = [
-  { id: 'demo-1', full_name: 'Paula Herrera', business: 'Tienda de ejemplo', whatsapp: '+57 300 200 0001', email: 'paula@example.com', created_at: '2026-01-15T15:20:00Z', reviewed: false },
-  { id: 'demo-2', full_name: 'Mateo Silva', business: 'Accesorios de ejemplo', whatsapp: '+57 300 200 0002', email: 'mateo@example.com', created_at: '2026-01-12T20:05:00Z', reviewed: true },
-];
-
 /** Solicitudes del formulario público "Unirme". La base solo deja leerlas a administrador y supervisor. */
 export function AccessRequests() {
-  const { user, profileReady, demo } = useAuth();
+  const { user, profileReady } = useAuth();
   const queryClient = useQueryClient();
   const queryKey = ['crm-access-requests', user?.id];
-  const [demoRows, setDemoRows] = useState(demoRequests);
   const { data, isError } = useQuery({
     queryKey,
     enabled: !!user && profileReady,
@@ -43,18 +36,14 @@ export function AccessRequests() {
   });
   const review = useMutation({
     mutationFn: async (id: string) => {
-      if (!user) {
-        setDemoRows((rows) => rows.map((row) => (row.id === id ? { ...row, reviewed: true } : row)));
-        return;
-      }
       const r = await supabase.from('access_requests').update({ reviewed: true }).eq('id', id).select('id');
       if (r.error || !r.data.length) throw new Error('No se pudo marcar la solicitud');
       await queryClient.invalidateQueries({ queryKey });
     },
-    onSuccess: () => toast.success(user ? 'Solicitud revisada' : 'Solicitud revisada en el ejemplo'),
+    onSuccess: () => toast.success('Solicitud revisada'),
     onError: () => toast.error('No se pudo marcar la solicitud. Intenta de nuevo.'),
   });
-  const rows = user ? data : demo ? demoRows : [];
+  const rows = data;
   const pending = rows?.filter((row) => !row.reviewed).length ?? 0;
 
   return (

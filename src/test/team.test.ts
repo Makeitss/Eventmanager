@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createMember, requireAdmin, temporaryPassword, updateMember } from "@/lib/team.server";
-import { memberInput } from "@/lib/team";
+import { lineInput, memberInput } from "@/lib/team";
 
 type Client = Parameters<typeof createMember>[0];
 const actor = { id: "admin-1", org: "org-1" };
@@ -48,6 +48,13 @@ describe("Equipo", () => {
       "perfil",
     );
     expect(deleteUser).toHaveBeenCalledWith("new-1");
+  });
+
+  it("acepta una línea real con indicativo y rechaza números incompletos", () => {
+    const valid = (phone: string) => lineInput.safeParse({ name: "Ventas", phone, advisorId: null }).success;
+    expect(valid("573001112233")).toBe(true);
+    expect(valid("300111")).toBe(false);
+    expect(valid("+57 300 111 2233")).toBe(false);
   });
 
   it("genera contraseñas distintas y valida el usuario", () => {

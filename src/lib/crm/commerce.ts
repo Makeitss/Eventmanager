@@ -7,7 +7,6 @@ import type { Result } from '@/lib/commerce';
 import { getPeople } from '@/lib/commerce.functions';
 import { useAuth } from './auth';
 import { formatPhone, PAGE } from './data';
-import { demoConversations } from './demo';
 
 export const shortDate = (iso: string) => new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' });
 
@@ -102,14 +101,12 @@ const toCustomer = (c: Row): Customer => ({
   id: c.id, name: c.display_name && c.display_name !== c.phone ? c.display_name : formatPhone(c.phone), phone: formatPhone(c.phone), email: c.email || null, cities: c.cities ?? [], tags: c.tags ?? [], wholesale: c.wholesale ?? false, doNotContact: c.do_not_contact ?? false,
   chats: c.conversations.map((v) => ({ id: v.id, lineId: v.line_id, stage: v.stage, lastT: v.last_t, assignedTo: v.assigned_to, preview: v.last_message_preview, served: readServed(v.metrics) })).sort((a, b) => (b.lastT ?? '').localeCompare(a.lastT ?? '')),
 });
-const demoCustomers = demoConversations.map((c): Customer => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, cities: [c.city], tags: c.tags, wholesale: false, doNotContact: false, chats: [{ id: c.id, lineId: c.lineId, stage: c.stage, lastT: null, assignedTo: null, preview: c.preview, served: null }] }));
-
 export const CUSTOMER_PAGE = 24;
 export interface CustomerView { search: string; lineId: string; stage: string; page: number }
 /** Trae solo una página (la primera es 0) y cuántos clientes hay en total. */
 export function useCustomers({ search, lineId, stage, page }: CustomerView) {
   const from = page * CUSTOMER_PAGE;
-  const { user, profileReady, demo } = useAuth();
+  const { user, profileReady } = useAuth();
   const query = useQuery({
     queryKey: ['crm-contacts', user?.id, search, lineId, stage, page], enabled: !!user && profileReady, placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -127,11 +124,6 @@ export function useCustomers({ search, lineId, stage, page }: CustomerView) {
       return { customers: r.data.map(toCustomer), total: r.count ?? r.data.length };
     },
   });
-  if (!user) {
-    const term = search.trim().toLowerCase();
-    const all = demo ? demoCustomers.filter((c) => (!lineId || c.chats[0]!.lineId === lineId) && (!stage || c.chats[0]!.stage === stage) && [c.name, c.phone, ...c.tags, ...c.cities].join(' ').toLowerCase().includes(term)) : [];
-    return { customers: all.slice(from, from + CUSTOMER_PAGE), total: all.length, isLoading: false, isFetching: false, error: null };
-  }
   return { customers: query.data?.customers ?? [], total: query.data?.total ?? 0, isLoading: query.isLoading, isFetching: query.isPlaceholderData, error: query.error };
 }
 
@@ -151,8 +143,7 @@ export function useCustomerCounts(lineIds: string[]) {
       return { total: total!, lines: Object.fromEntries(lineIds.map((l, i) => [l, each[i]!])) };
     },
   });
-  if (user) return data;
-  return { total: demoCustomers.length, lines: Object.fromEntries(lineIds.map((l) => [l, demoCustomers.filter((c) => c.chats[0]!.lineId === l).length])) };
+  return data;
 }
 
 export function useCustomer(id: string) {
@@ -165,5 +156,5 @@ export function useCustomer(id: string) {
       return r.data ? toCustomer(r.data) : null;
     },
   });
-  return user ? query : { data: demoCustomers.find((c) => c.id === id) ?? null, error: null, isLoading: false };
+  return query;
 }

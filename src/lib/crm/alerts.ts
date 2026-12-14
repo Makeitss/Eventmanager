@@ -6,7 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { inBusinessHours } from '@/lib/analysis/rules';
 import { useAuth } from './auth';
 import { useLines, useOrgSettings, type AlertRules, type Line } from './data';
-import type { Conversation } from './demo';
+import type { Conversation } from './models';
 
 // ---------- Preferencias de cada persona ----------
 export interface AlertPrefs { browser: boolean; sound: boolean; mutedUntil: string | null }

@@ -7,7 +7,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/crm/auth';
 import { shortDate, useCanEdit, usePeople, useTasks } from '@/lib/crm/commerce';
 import { useConversations, useLines } from '@/lib/crm/data';
-import { cop, initials, interestLabel, pricesLabel, stages, type Conversation } from '@/lib/crm/demo';
+import { cop, initials, interestLabel, pricesLabel, stages, type Conversation } from '@/lib/crm/models';
 import { attention, CHANCE, daysIn, isOpen, pipelineSummary, STUCK_DAYS } from '@/lib/pipeline';
 import { CallButton } from './calls';
 import { StageSelect, TaskDialog, useStageChange } from './client-tools';

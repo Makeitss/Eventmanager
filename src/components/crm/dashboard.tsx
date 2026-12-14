@@ -9,8 +9,7 @@ import { fmtSecs } from '@/lib/analysis/rules';
 import { lineTrouble } from '@/lib/crm/alerts';
 import { useAuth } from '@/lib/crm/auth';
 import { useLines, useOrgSettings } from '@/lib/crm/data';
-import { demoConversations } from '@/lib/crm/demo';
-import { buildReport, type LineTotals } from '@/lib/report';
+import { type LineTotals } from '@/lib/report';
 import { ExportDialog } from './export-dialog';
 
 const day = (daysAgo = 0) => new Date(Date.now() - 5 * 3_600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10);
@@ -30,11 +29,6 @@ const MEANING = {
   'Llamadas perdidas': 'Llamadas del cliente que nadie contestó.',
 } as const;
 
-function demoReport() {
-  const lineIds = [...new Set(demoConversations.map((c) => c.lineId))];
-  return buildReport(demoConversations.map((c) => ({ lineId: c.lineId, stage: c.stage, topic: c.products[0] ?? null, firstT: null, unread: c.unread, waiting: c.waiting, cold: c.cold, wholesale: false, metrics: {} })), [], lineIds, '2026-01-01', '2026-01-02');
-}
-
 export function Dashboard() {
   const { user, profileReady, role } = useAuth(); const lines = useLines(); const org = useOrgSettings(); const load = useServerFn(getDashboard);
   const [range, setRange] = useState<RangeInput>(() => ({ from: day(6), to: day(), lineId: null })); const [exporting, setExporting] = useState(false);
@@ -43,28 +37,28 @@ export function Dashboard() {
     queryKey: ['crm-dashboard', user?.id, range], enabled: !!user && profileReady && parsed.success, refetchInterval: 120_000, placeholderData: keepPreviousData,
     queryFn: async () => { const r = await load({ data: range }); if (!r.ok) throw new Error(r.error); return r.data; },
   });
-  const report = user ? query.data?.report : demoReport(); const t = report?.total;
+  const report = query.data?.report; const t = report?.total;
   const kpis: [keyof typeof MEANING, string][] = t ? [
     ['Conversaciones', number(t.chats)], ['Nuevas', number(t.fresh)], ['Esperando ahora', number(t.waiting)], ['Sin leer ahora', number(t.unread)], ['Frías', number(t.cold)],
     ['1.ª respuesta', time(t.firstResponse)], ['Respuesta promedio', time(t.response)], ['Fuera de tiempo', number(t.breaches)], ['Llamadas perdidas', number(t.missedCalls)],
   ] : [];
   return <main className="standard-page dashboard-page">
-    <div className="page-heading"><div><h1>Dashboard</h1><p>{user ? 'El pulso de tus conversaciones y tu equipo.' : 'Datos ficticios de ejemplo.'}</p></div>{role === 'admin' && <Button variant="outline" onClick={() => setExporting(true)}><Download size={16}/>Exportar</Button>}</div>
-    {user && <div className="dashboard-filters">
+    <div className="page-heading"><div><h1>Dashboard</h1><p>El pulso de tus conversaciones y tu equipo.</p></div>{role === 'admin' && <Button variant="outline" onClick={() => setExporting(true)}><Download size={16}/>Exportar</Button>}</div>
+    <div className="dashboard-filters">
       <div className="task-filters">{PERIODS.map(([label, back]) => <Button key={label} size="sm" variant={range.from === day(back) && range.to === day() ? 'secondary' : 'ghost'} onClick={() => setRange({ ...range, from: day(back), to: day() })}>{label}</Button>)}</div>
       <label>Desde<input type="date" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })}/></label>
       <label>Hasta<input type="date" value={range.to} min={range.from} max={day()} onChange={(e) => setRange({ ...range, to: e.target.value })}/></label>
       <select className="inline-select" aria-label="Línea" value={range.lineId ?? ''} onChange={(e) => setRange({ ...range, lineId: e.target.value || null })}><option value="">Todas las líneas</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
       <Button size="icon" variant="ghost" title="Actualizar" aria-label="Actualizar" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw size={15}/></Button>
-    </div>}
+    </div>
     {!parsed.success && <p role="alert" className="form-error">{parsed.error.issues[0]?.message}</p>}
     {query.error ? <p role="alert">{query.error.message}</p> : !report || !t ? <p>Cargando…</p> : <>
       {query.data?.partial && <p className="settings-message">Hay más datos de los que se pueden sumar de una vez. Elige un periodo más corto o una línea para ver cifras completas.</p>}
       <dl className="kpi-grid">{kpis.map(([label, value]) => <div key={label} title={MEANING[label]}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      {user && <div className="chart-pair"><HourChart title="Clientes nuevos por hora" values={report.freshByHour} unit="clientes nuevos"/><HourChart title="Chats respondidos por hora" values={report.answeredByHour} unit="chats respondidos"/></div>}
+      <div className="chart-pair"><HourChart title="Clientes nuevos por hora" values={report.freshByHour} unit="clientes nuevos"/><HourChart title="Chats respondidos por hora" values={report.answeredByHour} unit="chats respondidos"/></div>
       <div className="chart-pair"><BarList title="Etapas" rows={report.stages}/><BarList title="Temas" rows={report.topics}/></div>
       <h2 className="section-title">Por línea</h2>
-      <LineTable rows={lines.filter((l) => report.lines[l.id]).map((l) => ({ id: l.id, name: l.name, totals: report.lines[l.id]!, trouble: !user ? 'Datos de ejemplo' : lineTrouble(l, org?.alerts.staleLineMinutes ?? 30, Date.now()) ?? (l.lastBeat ? null : 'Sin vincular') }))}/>
+      <LineTable rows={lines.filter((l) => report.lines[l.id]).map((l) => ({ id: l.id, name: l.name, totals: report.lines[l.id]!, trouble: lineTrouble(l, org?.alerts.staleLineMinutes ?? 30, Date.now()) ?? (l.lastBeat ? null : 'Sin vincular') }))}/>
       {query.data && <p className="respi-summary"><strong>Respi en este periodo:</strong> {number(query.data.drafts.approved)} borradores enviados sin cambios, {number(query.data.drafts.edited)} editados, {number(query.data.drafts.auto)} enviados por el contador, {number(query.data.drafts.discarded)} descartados y {number(query.data.drafts.silent)} veces prefirió no contestar.</p>}
       <details className="glossary"><summary>¿Qué significa cada dato?</summary><dl>{Object.entries(MEANING).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><p>Los tiempos de respuesta, las respuestas fuera de tiempo y las llamadas se cuentan sobre toda la conversación, no solo sobre el periodo.</p></details>
     </>}

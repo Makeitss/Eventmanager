@@ -29,7 +29,7 @@ export function Training() {
     return r.ok;
   };
   return <main className="standard-page"><div className="page-heading"><div><h1>Entrenamiento IA</h1><p>Enséñale a Respi cómo responde tu equipo. Respi propone; una persona revisa y envía.</p></div></div>
-    {!user ? <p className="settings-message">La demostración no incluye el entrenamiento. Inicia sesión para usarlo.</p> : error ? <p role="alert">{error.message}</p> : !data ? <div className="empty-state"><Respi mood="loading"/>Cargando…</div> : <>
+    {error ? <p role="alert">{error.message}</p> : !data ? <div className="empty-state"><Respi mood="loading"/>Cargando…</div> : <>
       <div className="training-tabs" role="tablist" aria-label="Entrenamiento de"><Button role="tab" aria-selected={stock} size="sm" variant={stock ? 'secondary' : 'ghost'} onClick={() => setStock(true)}>Inventario</Button>{[{ id: null, name: 'General' }, ...data.people].map((p) => <Button key={p.id ?? 'general'} role="tab" aria-selected={!stock && who === p.id} size="sm" variant={!stock && who === p.id ? 'secondary' : 'ghost'} onClick={() => { setStock(false); setWho(p.id); }}>{p.name}</Button>)}</div>
       {stock ? <InventoryAdmin/> : <><p className="training-help">{who === null ? 'Lo general lo usan todos los asesores: datos del negocio y políticas.' : 'Solo lo que distingue a esta persona, como su tono. Lo general también se le aplica.'}</p>
       <div className="training-grid" key={who ?? 'general'}><div><Connection data={data} who={who} save={save}/>{who === null && <AutoSend data={data} save={save}/>}<BehaviourForm data={data} who={who} save={save}/><KnowledgeList data={data} who={who} save={save}/><ExampleList data={data} who={who} save={save}/></div><Playground who={who}/></div></>}

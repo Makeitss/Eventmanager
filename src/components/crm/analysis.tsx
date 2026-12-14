@@ -23,7 +23,7 @@ export function Analysis() {
   const data = query.data; const i = data?.insights;
   return <main className="standard-page analysis-page">
     <div className="page-heading"><div><h1>Análisis</h1><p>Pregunta cómo va tu operación. Las cifras salen de tus datos; la IA las explica.</p></div></div>
-    {!user ? <p className="settings-message">La demostración no incluye el análisis. Inicia sesión como administrador para usarlo.</p> : query.error && !i ? <p role="alert">{query.error.message}</p> : !data || !i ? <div className="empty-state"><Respi mood="loading"/>Reuniendo los datos…</div> : <>
+    {query.error && !i ? <p role="alert">{query.error.message}</p> : !data || !i ? <div className="empty-state"><Respi mood="loading"/>Reuniendo los datos…</div> : <>
       <div className="dashboard-filters"><div className="task-filters">{(Object.keys(PERIODS) as Period[]).map((p) => <Button key={p} size="sm" variant={period === p ? 'secondary' : 'ghost'} aria-pressed={period === p} onClick={() => setPeriod(p)}>{PERIODS[p]}</Button>)}</div><small className="text-muted-foreground">Actualizado a las {clock(i.at)}</small></div>
       {i.partial && <p className="settings-message">Hay más datos de los que se pueden sumar de una vez. Elige un periodo más corto para ver cifras completas.</p>}
       <Live i={i}/>

@@ -24,4 +24,4 @@ Nunca subas al repositorio claves, bases de datos, exportes ni datos reales de c
 
 ## Pruebas de permisos
 
-Comprueban contra la base real que un asesor solo ve sus chats. Necesitan una cuenta temporal creada en Equipo con rol Asesor y solo la línea «Daniel · Ejemplo», que ya haya cambiado su contraseña. Define `CRM_TEST_USERNAME` y `CRM_TEST_PASSWORD` en la terminal (nunca en un archivo del repositorio), ejecuta `npm test` y después desactiva la cuenta. Sin esas variables, las 5 pruebas se omiten.
+Comprueban contra la base real que un asesor solo ve sus chats. Necesitan una línea real vinculada y una cuenta temporal creada en Equipo con rol Asesor y solo esa línea, que ya haya cambiado su contraseña. Define `CRM_TEST_USERNAME` y `CRM_TEST_PASSWORD` en la terminal (nunca en un archivo del repositorio), ejecuta `npm test` y después desactiva la cuenta. Sin esas variables, las 5 pruebas se omiten.

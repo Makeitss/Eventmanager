@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/crm/auth';
 import { CUSTOMER_PAGE, shortDate, useCanEdit, useCustomerCounts, useCustomers, type Customer } from '@/lib/crm/commerce';
 import { useLines } from '@/lib/crm/data';
-import { initials, stages } from '@/lib/crm/demo';
+import { initials, stages } from '@/lib/crm/models';
 import { CallButton } from './calls';
 import { ClientSheet, useAttended } from './client-tools';
 import { ExportDialog } from './export-dialog';

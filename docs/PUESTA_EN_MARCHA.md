@@ -36,11 +36,11 @@ REVOKE INSERT ON public.access_requests FROM anon, authenticated;
 
 ## 4. Equipo
 
-1. En **Equipo**, crea un asesor temporal con la línea «Daniel · Ejemplo». Entra con él y comprueba que solo ve esos chats.
-2. Ejecuta las pruebas de permisos (ver README) y desactiva esa cuenta.
+1. En **Líneas**, agrega una línea real y asígnala a un asesor. En **Equipo**, comprueba que la cuenta solo tenga esa línea.
+2. Ejecuta las pruebas de permisos (ver README) con una cuenta temporal y desactívala al terminar.
 3. Restablece la contraseña de cada asesor para que cree la suya.
-4. En **Pipeline**, mueve un chat de ejemplo y comprueba en su ficha (pestaña Actividad) que el cambio quedó en el historial.
-5. En un chat de ejemplo, pulsa **Llamar**, registra una llamada sin hacerla y comprueba que aparece en **Seguimiento → Llamadas**. Cada asesor debe tener en su navegador el WhatsApp de su propia línea: la llamada sale del número que esté abierto ahí.
+4. Cuando llegue un chat real, mueve su etapa en **Pipeline** y comprueba en su ficha (pestaña Actividad) que el cambio quedó en el historial.
+5. En un chat real autorizado, pulsa **Llamar**, registra el resultado y comprueba que aparece en **Seguimiento → Llamadas**. Cada asesor debe tener en su navegador el WhatsApp de su propia línea: la llamada sale del número que esté abierto ahí.
 
 ### Conectar la IA y cargar el inventario
 
@@ -80,15 +80,9 @@ El puente (`Makeitss/alvagara-whatsapp-bridge`) debe correr en un servidor que n
 
 ## 6. Vincular primero una línea que no sea crítica
 
-Baileys no es oficial y WhatsApp puede restringir el número. Crea una línea de prueba:
+Baileys no es oficial y WhatsApp puede restringir el número. En **Líneas → Agregar línea**, registra el número real que usarás para la prueba y elige su asesor. El nombre de la línea debe empezar por el mismo código configurado en `LINES` (por ejemplo, `Prueba` para `prueba:Prueba`).
 
-```text
-Crea una migración con exactamente este SQL, sin cambiar nada más:
-
-INSERT INTO public.whatsapp_lines(org_id,phone,display_name,status,send_enabled) VALUES('00000000-0000-4000-8000-000000000001','3000000009','Prueba','offline',false);
-```
-
-En **Líneas → Prueba → Vincular → Regenerar QR**, escanea el código desde el celular de prueba. Escríbele desde otro teléfono y recarga la Bandeja: el mensaje debe aparecer.
+En **Líneas → Vincular → Regenerar QR**, escanea el código desde el celular de prueba. Escríbele desde otro teléfono y recarga la Bandeja: el mensaje debe aparecer.
 
 ### Probar el envío
 
@@ -102,17 +96,7 @@ El puente tiene su propio tope, `MAX_SENDS_PER_HOUR` (40 si no lo cambias). Siem
 
 ## 7. Pasar a las líneas reales
 
-Esto **borra para siempre** las 40 conversaciones ficticias. Hazlo después de las pruebas de permisos, que las usan.
-
-```text
-Crea una migración con exactamente este SQL, sin cambiar nada más:
-
-DELETE FROM public.conversations WHERE chat_id LIKE 'demo-%';
-DELETE FROM public.contacts c WHERE c.phone BETWEEN '3001000000' AND '3001000039' AND NOT EXISTS (SELECT 1 FROM public.conversations v WHERE v.contact_id=c.id);
-UPDATE public.whatsapp_lines SET display_name=split_part(display_name,' · ',1);
-```
-
-Cambia `LINES` a `daniel:Daniel,daniela:Daniela,liliana:Liliana` y vincula una línea a la vez. El código de cada línea debe ser el primer nombre, en minúsculas y sin tildes, de la línea en el CRM.
+La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada línea real desde **Líneas → Agregar línea**, ajusta `LINES` en el puente y vincula una línea a la vez. El código de cada línea debe ser el primer nombre, en minúsculas y sin tildes, de la línea en el CRM.
 
 ## 8. Ajustes del día a día
 

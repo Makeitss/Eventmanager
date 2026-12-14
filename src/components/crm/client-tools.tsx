@@ -12,7 +12,7 @@ import { assignChat, changeStage, finishTask, removeTask, saveContact, saveTask 
 import { useAuth } from '@/lib/crm/auth';
 import { dueGroup, shortDate, useCanEdit, useCustomer, usePeople, useSave, useStageHistory, useTasks, type Customer, type Task, type TaskView } from '@/lib/crm/commerce';
 import { useLines } from '@/lib/crm/data';
-import { initials, stages, type Conversation } from '@/lib/crm/demo';
+import { initials, stages, type Conversation } from '@/lib/crm/models';
 import { attendedBy } from '@/lib/served';
 import { PersonalData } from './privacy';
 

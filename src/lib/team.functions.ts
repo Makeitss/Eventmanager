@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { memberInput, memberUpdate } from './team';
+import { lineInput, memberInput, memberUpdate } from './team';
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -31,6 +31,11 @@ export const updateTeamMember = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => memberUpdate.parse(d))
   .handler(({ context, data }) => run(async (team, admin) => { await team.updateMember(admin, await team.requireAdmin(context.supabase, context.userId), data); return null; }));
+
+export const createWhatsappLine = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => lineInput.parse(d))
+  .handler(({ context, data }) => run(async (team, admin) => team.createLine(admin, await team.requireAdmin(context.supabase, context.userId), data)));
 
 export const resetTeamPassword = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])

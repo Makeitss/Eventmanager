@@ -15,7 +15,7 @@ import { saveCall } from '@/lib/commerce.functions';
 import { useAuth } from '@/lib/crm/auth';
 import { shortDate, useCanEdit, useSave } from '@/lib/crm/commerce';
 import { useLines } from '@/lib/crm/data';
-import type { Conversation } from '@/lib/crm/demo';
+import type { Conversation } from '@/lib/crm/models';
 import { TaskDialog } from './client-tools';
 
 type CallChat = Pick<Conversation, 'id' | 'name' | 'phone' | 'advisor' | 'doNotContact'>;
@@ -82,7 +82,6 @@ export function CallHistory({ chat }: { chat: CallChat & { lineId: string } }) {
       return r.data.map((m): CallRow => ({ id: m.id, chatId: chat.id, lineId: chat.lineId, t: m.t, out: m.from_me, ...callInfo(m.extra, m.duration) }));
     },
   });
-  if (!user) return <p className="text-muted-foreground">La demostración no guarda llamadas.</p>;
   if (error) return <p>No se pudieron cargar las llamadas.</p>;
   if (isLoading) return <p>Cargando…</p>;
   if (!data?.length) return <p className="text-muted-foreground">Sin llamadas todavía.</p>;
@@ -100,7 +99,6 @@ export function CallsReport() {
   const [back, setBack] = useState(6); const [lineId, setLineId] = useState(''); const [show, setShow] = useState<keyof typeof SHOW>('todas'); const [limit, setLimit] = useState(50); const [calling, setCalling] = useState<{ chat: CallChat; call?: CallRow } | null>(null);
   const range: RangeInput = { from: day(back), to: day(), lineId: lineId || null };
   const { data, error, isLoading } = useQuery({ queryKey: ['crm-calls', 'report', user?.id, range], enabled: !!user && profileReady, refetchInterval: 60_000, placeholderData: keepPreviousData, queryFn: async () => { const r = await load({ data: range }); if (!r.ok) throw new Error(r.error); return r.data; } });
-  if (!user) return <p className="settings-message">La demostración no guarda llamadas.</p>;
   if (error) return <p role="alert">{error.message}</p>;
   if (isLoading || !data) return <p>Cargando…</p>;
   const report = callReport(data.calls, lines.map((l) => l.id)); const t = report.total; const pending = new Set(data.toReturn);

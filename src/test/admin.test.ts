@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import { exportInput, rangeInput, settingsInput } from "@/lib/admin";
 import { lineTrouble, nextAlert, overdue } from "@/lib/crm/alerts";
-import { demoConversations } from "@/lib/crm/demo";
+import type { Conversation } from "@/lib/crm/models";
 import { readFile } from "@/lib/crm/read-sheet";
 import { toCsv, toXlsx } from "@/lib/crm/write-sheet";
 import { buildReport, type ReportChat } from "@/lib/report";
@@ -74,7 +74,14 @@ it("valida el periodo, el horario y la línea de los mensajes", () => {
 
 it("avisa al pasar el límite, repite a su tiempo y olvida a quien ya recibió respuesta", () => {
   const now = Date.parse("2026-12-14T15:00:00Z");
-  const base = demoConversations[0]!;
+  const base: Conversation = {
+    id: "base", lineId: "linea", contactId: "contacto", assignedTo: null,
+    manualStage: false, priority: null, doNotContact: false, name: "Cliente",
+    phone: "", email: null, city: "", advisor: "", stage: "Cotizado",
+    stageEvidence: null, summary: null, products: [], models: [], payments: [],
+    prices: [], preview: "", time: "", unread: 0, waiting: false, minutes: 0,
+    temperature: null, cold: false, score: null, tags: [],
+  };
   const waiting = (id: string, minutes: number, hoursAgo: number) => ({ ...base, id, waiting: true, minutes, waitingSince: new Date(now - hoursAgo * 3_600_000).toISOString() });
   const rules = { enabled: true, onlyBusinessHours: true, waitMinutes: 15, repeatMinutes: 30, ignoreAfterHours: 48, staleLineMinutes: 30 };
   const list = [waiting("poco", 14, 1), waiting("justo", 15, 1), waiting("mucho", 90, 2), waiting("viejo", 900, 49)];

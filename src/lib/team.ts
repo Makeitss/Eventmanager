@@ -31,11 +31,9 @@ export interface TeamData {
   members: TeamMember[];
 }
 
-// Los identificadores de línea coinciden con el nombre del asesor en las conversaciones de ejemplo.
-export const demoTeam: TeamData = {
-  lines: ['Daniel', 'Daniela', 'Liliana'].map((name) => ({ id: name, name: `${name} · Ejemplo` })),
-  members: [
-    { id: 'demo-admin', name: 'Administrador', username: 'administrador', role: 'admin', lineIds: [], active: true, mustChangePassword: false, lastSignInAt: null, self: true },
-    ...['Daniel', 'Daniela', 'Liliana'].map((name, i) => ({ id: `demo-${name}`, name, username: `${name.toLowerCase()}.ejemplo`, role: 'advisor' as const, lineIds: [name], active: true, mustChangePassword: i === 2, lastSignInAt: null, self: false })),
-  ],
-};
+export const lineInput = z.object({
+  name: z.string().trim().min(2, 'Escribe el nombre de la línea').max(80),
+  phone: z.string().trim().regex(/^\d{10,15}$/, 'Escribe el número con indicativo, solo dígitos'),
+  advisorId: z.string().uuid().nullable(),
+});
+export type LineInput = z.infer<typeof lineInput>;

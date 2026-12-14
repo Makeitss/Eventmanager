@@ -4,7 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { ALERT_DEFAULTS, businessSeconds, DEFAULT_CONFIG, TYPE_LABEL, type Config } from '@/lib/analysis/rules';
 import { callInfo, describeCall } from '@/lib/calls';
 import { useAuth } from './auth';
-import { demoConversations, type ChatMessage, type Conversation } from './demo';
+import { type ChatMessage, type Conversation } from './models';
 
 export const PAGE = 50;
 const ZONE = 'America/Bogota';
@@ -97,9 +97,8 @@ export function useLiveUpdates() {
 
 // ---------- Líneas ----------
 export interface Line { id: string; name: string; status: string; sendEnabled: boolean; mine: boolean; lastBeat: string | null }
-const demoLines: Line[] = ['Daniel', 'Daniela', 'Liliana'].map((name) => ({ id: name, name, status: 'offline', sendEnabled: false, mine: false, lastBeat: null }));
 export function useLines() {
-  const { user, profileReady, demo, viewAs } = useAuth();
+  const { user, profileReady, viewAs } = useAuth();
   const query = useQuery({
     queryKey: ['crm-lines', user?.id], enabled: !!user && profileReady, refetchInterval: 30_000,
     queryFn: async () => {
@@ -108,7 +107,7 @@ export function useLines() {
       return r.data.map((l): Line => ({ id: l.id, name: (l.display_name ?? l.phone).split(' · ')[0]!, status: l.status as string, sendEnabled: l.send_enabled, lastBeat: l.last_heartbeat_at, mine: l.advisor_id === user!.id || l.line_members.some((m) => m.user_id === user!.id) }));
     },
   });
-  const lines = user ? query.data ?? [] : demo ? demoLines : [];
+  const lines = query.data ?? [];
   return viewAs ? lines.filter((l) => viewAs.lineIds.includes(l.id)) : lines;
 }
 
@@ -117,17 +116,9 @@ export type Filter = 'Todas' | 'Mías' | 'Esperando' | 'Sin leer' | 'Frías';
 export interface View { filter?: Filter; lineId?: string; search?: string; limit?: number; chat?: string; sort?: 'puntaje' | 'prioridad'; minScore?: number }
 const CLOSED = ['Venta cerrada', 'Perdido'];
 
-const matchesDemo = (c: (typeof demoConversations)[number], v: View) => {
-  const term = (v.search ?? '').trim().toLowerCase();
-  const digits = /^[\d\s+()-]+$/.test(term) ? term.replace(/\D/g, '') : '';
-  return (!v.chat || c.id === v.chat) && (!v.lineId || c.lineId === v.lineId)
-    && (!v.filter || v.filter === 'Todas' || (v.filter === 'Mías' && c.mine) || (v.filter === 'Esperando' && c.waiting) || (v.filter === 'Sin leer' && c.unread > 0) || (v.filter === 'Frías' && c.cold))
-    && ([c.name, c.phone, c.preview, c.city, ...c.products, ...c.models].join(' ').toLowerCase().includes(term) || (!!digits && c.phone.replace(/\D/g, '').includes(digits)));
-};
-
 /** Filtra y busca en la base, no solo en lo que ya está en pantalla. `total` cuenta todo lo que coincide. */
 export function useConversations(view: View = {}, enabled = true) {
-  const { user, profileReady, demo, viewAs } = useAuth();
+  const { user, profileReady, viewAs } = useAuth();
   const refetchInterval = usePolling();
   const client = useQueryClient();
   const lines = useLines();
@@ -175,12 +166,6 @@ export function useConversations(view: View = {}, enabled = true) {
       return { rows, total: result.count ?? rows.length };
     },
   });
-  if (!user) {
-    const all = demo ? demoConversations.filter((c) => !viewAs || viewAs.lineIds.includes(c.lineId)).filter((c) => matchesDemo(viewAs ? { ...c, mine: true } : c, view)).filter((c) => !view.sort || !CLOSED.includes(c.stage)).filter((c) => view.sort !== 'puntaje' || (c.score ?? -1) >= (view.minScore ?? 0)) : [];
-    if (view.sort === 'puntaje') all.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-    if (view.sort === 'prioridad') all.sort((a, b) => (a.priority ?? '').localeCompare(b.priority ?? ''));
-    return { conversations: enabled ? (all.slice(0, limit) as Conversation[]) : [], total: all.length, isLoading: false, error: null };
-  }
   return { conversations: query.data?.rows ?? [], total: query.data?.total ?? 0, isLoading: query.isLoading && profileReady && enabled, error: query.error };
 }
 
@@ -200,7 +185,6 @@ export function useMessages(chat: string | undefined, limit: number) {
       return { messages, hasOlder: (r.count ?? 0) > messages.length };
     },
   });
-  if (!user) return { messages: demoConversations.find((c) => c.id === chat)?.messages ?? [], hasOlder: false, isLoading: false, error: null };
   return { messages: query.data?.messages ?? [], hasOlder: query.data?.hasOlder ?? false, isLoading: query.isLoading, error: query.error };
 }
 

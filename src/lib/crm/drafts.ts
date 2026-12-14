@@ -9,7 +9,7 @@ const store = new Map<string, string>();
 export function useDrafts(conversationId: string | undefined) {
   const { user } = useAuth();
   const [, refresh] = useState(0);
-  const key = (kind: DraftKind, id = conversationId) => `${user?.id ?? 'demo'}|${id}|${kind}`;
+  const key = (kind: DraftKind, id = conversationId) => `${user?.id ?? 'sin-sesion'}|${id}|${kind}`;
   return {
     get: (kind: DraftKind, id = conversationId) => store.get(key(kind, id)) ?? '',
     set: (kind: DraftKind, text: string, id = conversationId) => {
