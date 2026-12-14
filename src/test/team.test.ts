@@ -1,0 +1,60 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createMember, requireAdmin, temporaryPassword, updateMember } from "@/lib/team.server";
+import { memberInput } from "@/lib/team";
+
+type Client = Parameters<typeof createMember>[0];
+const actor = { id: "admin-1", org: "org-1" };
+const person = { name: "Ana", role: "advisor" as const, lineIds: [] };
+
+describe("Equipo", () => {
+  it("solo deja pasar a un administrador activo", async () => {
+    const caller = (org: string | null, admin: boolean) =>
+      ({
+        rpc: async (name: string) => ({ data: name === "current_org" ? org : admin, error: null }),
+      }) as unknown as Client;
+    await expect(requireAdmin(caller("org-1", true), "u")).resolves.toEqual({
+      id: "u",
+      org: "org-1",
+    });
+    await expect(requireAdmin(caller("org-1", false), "u")).rejects.toThrow(
+      "Solo un administrador",
+    );
+    await expect(requireAdmin(caller(null, true), "u")).rejects.toThrow("Solo un administrador");
+  });
+
+  it("no deja que el administrador se quite su propio acceso", async () => {
+    await expect(
+      updateMember({} as Client, actor, { ...person, userId: actor.id, active: false }),
+    ).rejects.toThrow("tu propia cuenta");
+  });
+
+  it("borra la cuenta si falla la creación del perfil", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const deleteUser = vi.fn(async () => ({ error: null }));
+    const admin = {
+      from: () => ({
+        insert: async () => ({ error: { message: "simulado" } }),
+        update: () => ({ eq: async () => ({ error: null }) }),
+      }),
+      auth: {
+        admin: {
+          createUser: async () => ({ data: { user: { id: "new-1" } }, error: null }),
+          deleteUser,
+        },
+      },
+    } as unknown as Client;
+    await expect(createMember(admin, actor, { ...person, username: "ana" })).rejects.toThrow(
+      "perfil",
+    );
+    expect(deleteUser).toHaveBeenCalledWith("new-1");
+  });
+
+  it("genera contraseñas distintas y valida el usuario", () => {
+    expect(temporaryPassword()).not.toBe(temporaryPassword());
+    const valid = (username: string) => memberInput.safeParse({ ...person, username }).success;
+    expect(valid("SofiaAlvagara")).toBe(true);
+    expect(valid("sofía prueba")).toBe(false);
+    expect(valid("a@b.com")).toBe(false);
+  });
+});

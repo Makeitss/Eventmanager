@@ -1,18 +1,23 @@
 // Server-only helpers for the WhatsApp bridge. Never import from components.
-export type BridgeStatus = 'pending_qr' | 'connecting' | 'online' | 'offline' | 'logged_out';
+export type BridgeStatus = 'pending_qr' | 'connecting' | 'online' | 'offline' | 'logged_out' | 'banned';
+
+/** El puente contestó que no. Estado 0: falta configurarlo. */
+export class BridgeError extends Error {
+  constructor(public status: number) { super(status ? `BRIDGE_${status}` : 'BRIDGE_NOT_CONFIGURED'); }
+}
 
 export function bridgeConfigured() {
   return Boolean(process.env['BRIDGE_URL'] && process.env['BRIDGE_API_KEY']);
 }
 
-export async function bridgeFetch<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: unknown): Promise<T> {
+export async function bridgeFetch<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: unknown, timeoutMs = 10_000): Promise<T> {
   const base = (process.env['BRIDGE_URL'] ?? '').replace(/\/$/, '');
   const key = process.env['BRIDGE_API_KEY'] ?? '';
-  if (!base || !key) throw new Error('BRIDGE_NOT_CONFIGURED');
-  const init: RequestInit = { method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(10_000) };
+  if (!base || !key) throw new BridgeError(0);
+  const init: RequestInit = { method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs) };
   if (body !== undefined) init.body = JSON.stringify(body);
   const r = await fetch(`${base}${path}`, init);
-  if (!r.ok) { console.error(`Bridge request failed [${r.status}] ${path}`); throw new Error(`BRIDGE_${r.status}`); }
+  if (!r.ok) { console.error(`Bridge request failed [${r.status}] ${path}`); throw new BridgeError(r.status); }
   return (await r.json()) as T;
 }
 

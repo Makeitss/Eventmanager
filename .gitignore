@@ -30,3 +30,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Datos de clientes: nunca al repositorio
+*.xlsx
+*.csv
+*.db

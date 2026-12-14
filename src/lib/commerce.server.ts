@@ -1,0 +1,154 @@
+// Trabajo comercial: etapas, asignación, ficha del cliente y seguimientos. Solo servidor.
+// Cada operación lee primero con el cliente del usuario (`mine`): lo que la RLS no le muestra, no existe para él.
+// Solo después se escribe con la clave de servicio (`admin`).
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database, Json } from '@/integrations/supabase/types';
+import type { AssignInput, ContactInput, Person, StageInput, TaskInput, TaskResult } from './commerce';
+import { loadConfig, recompute } from './ingest.server';
+
+type Client = SupabaseClient<Database>;
+type Tables = Database['public']['Tables'];
+export interface Session { admin: Client; mine: Client; userId: string }
+/** Error con un mensaje que se puede mostrar al usuario. */
+export class CommerceError extends Error {}
+
+function check(error: { message: string } | null) {
+  if (error) throw new Error(error.message);
+}
+
+export async function actor({ mine }: Session) {
+  // current_org() devuelve null si la cuenta está desactivada.
+  const [org, manager] = await Promise.all([mine.rpc('current_org'), mine.rpc('is_manager')]);
+  check(org.error ?? manager.error);
+  if (!org.data) throw new CommerceError('Tu cuenta no tiene acceso.');
+  return { org: org.data, manager: manager.data === true };
+}
+
+async function visibleChat({ mine }: Session, id: string) {
+  const r = await mine.from('conversations').select('id,org_id,line_id,contact_id,stage,stage_source,assigned_to').eq('id', id).maybeSingle();
+  check(r.error);
+  if (!r.data) throw new CommerceError('No tienes acceso a esta conversación.');
+  return r.data;
+}
+
+async function activeMember({ admin }: Session, org: string, userId: string) {
+  const r = await admin.from('profiles').select('id,full_name').eq('id', userId).eq('org_id', org).eq('active', true).maybeSingle();
+  check(r.error);
+  if (!r.data) throw new CommerceError('Esa persona no está activa en el equipo.');
+  return r.data;
+}
+
+export async function audit({ admin, userId }: Session, org: string, action: string, entity: string, entityId: string, meta: Json) {
+  const r = await admin.from('audit_log').insert({ org_id: org, user_id: userId, action, entity, entity_id: entityId, meta });
+  if (r.error) console.error(`[comercial] No se registró la auditoría de ${action}: ${r.error.message}`);
+}
+
+/** Nombres para asignar y traspasar. La RLS solo deja a cada asesor leer su propio perfil. */
+export async function listPeople(s: Session): Promise<Person[]> {
+  const { org } = await actor(s);
+  const r = await s.admin.from('profiles').select('id,full_name').eq('org_id', org).eq('active', true).order('full_name');
+  check(r.error);
+  return (r.data ?? []).map((p) => ({ id: p.id, name: p.full_name }));
+}
+
+// ---------- Etapas ----------
+export async function setStage(s: Session, input: StageInput) {
+  const chat = await visibleChat(s, input.conversationId);
+  const config = await loadConfig(s.admin, chat.org_id);
+  if (input.stage === null) {
+    check((await s.admin.from('conversations').update({ stage_source: 'reglas' }).eq('id', chat.id)).error);
+    await recompute(s.admin, chat.id, config, {}, undefined, s.userId); // Calcula la etapa y la deja en el historial.
+    return null;
+  }
+  if (chat.stage === input.stage && chat.stage_source === 'manual') return null;
+  const evidence = input.reason || 'Cambiada a mano';
+  check((await s.admin.from('conversations').update({ stage: input.stage, stage_source: 'manual', stage_evidence: evidence }).eq('id', chat.id)).error);
+  check((await s.admin.from('stage_history').insert({ conversation_id: chat.id, from_stage: chat.stage, to_stage: input.stage, source: 'manual', evidence: input.reason || null, by_user: s.userId })).error);
+  await recompute(s.admin, chat.id, config); // Puntaje, prioridad y "fría" dependen de la etapa.
+  return null;
+}
+
+// ---------- Asignar y traspasar ----------
+export async function assign(s: Session, input: AssignInput) {
+  const { org, manager } = await actor(s);
+  const chat = await visibleChat(s, input.conversationId);
+  if (chat.assigned_to === input.userId) return null;
+  if (!input.userId && !manager) throw new CommerceError('Solo un administrador o supervisor puede dejar un chat sin asignar.');
+  const to = input.userId ? await activeMember(s, org, input.userId) : null;
+  const r = await s.admin.from('conversations').update({ assigned_to: input.userId }).eq('id', chat.id);
+  check(r.error);
+  // Los seguimientos pendientes de quien lo atendía pasan con el chat.
+  if (to && chat.assigned_to) check((await s.admin.from('tasks').update({ assigned_to: to.id }).eq('conversation_id', chat.id).eq('assigned_to', chat.assigned_to).eq('done', false)).error);
+  // Queda como nota del chat: así también lo ve quien lo recibe.
+  const body = `${to ? `Chat asignado a ${to.full_name}` : 'Chat sin asignar'}${input.note ? `: ${input.note}` : ''}`;
+  check((await s.admin.from('notes').insert({ conversation_id: chat.id, contact_id: chat.contact_id, author_id: s.userId, body })).error);
+  await audit(s, org, 'chat_assigned', 'conversations', chat.id, { from: chat.assigned_to, to: input.userId });
+  return null;
+}
+
+// ---------- Ficha del cliente ----------
+export async function updateContact(s: Session, input: ContactInput) {
+  const { org, manager } = await actor(s);
+  const found = await s.mine.from('contacts').select('id,custom_fields,do_not_contact').eq('id', input.contactId).is('deleted_at', null).maybeSingle();
+  check(found.error);
+  if (!found.data) throw new CommerceError('No tienes acceso a este cliente.');
+  if (input.doNotContact === false && found.data.do_not_contact && !manager) throw new CommerceError('Solo un administrador o supervisor puede volver a permitir el contacto.');
+  const change: Tables['contacts']['Update'] = {};
+  if (input.name !== undefined) {
+    const fields = found.data.custom_fields;
+    change.saved_name = input.name;
+    // Desde aquí la agenda del celular ya no cambia este nombre.
+    change.custom_fields = { ...(fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {}), name_locked: true };
+  }
+  if (input.email !== undefined) change.email = input.email || null;
+  if (input.cities !== undefined) change.cities = input.cities;
+  if (input.tags !== undefined) change.tags = input.tags;
+  if (input.wholesale !== undefined) change.wholesale = input.wholesale;
+  if (input.doNotContact !== undefined) change.do_not_contact = input.doNotContact;
+  const changed = Object.keys(change).filter((k) => k !== 'custom_fields');
+  if (!changed.length) return null;
+  check((await s.admin.from('contacts').update({ ...change, updated_at: new Date().toISOString() }).eq('id', input.contactId)).error);
+  await audit(s, org, 'contact_updated', 'contacts', input.contactId, { fields: changed }); // Qué campos, nunca sus valores.
+  return null;
+}
+
+// ---------- Seguimientos ----------
+export async function saveTask(s: Session, input: TaskInput) {
+  const { org, manager } = await actor(s);
+  if (!manager && input.assignedTo !== s.userId) throw new CommerceError('Solo puedes crear seguimientos para ti.');
+  const person = await activeMember(s, org, input.assignedTo);
+  const chat = input.conversationId ? await visibleChat(s, input.conversationId) : null;
+  if (chat && chat.assigned_to !== person.id) {
+    const sees = await s.admin.rpc('can_see_line', { uid: person.id, target_line: chat.line_id });
+    check(sees.error);
+    if (!sees.data) throw new CommerceError(`${person.full_name} no puede ver este chat. Traspásaselo primero.`);
+  }
+  const row = { title: input.title, due_at: input.dueAt, assigned_to: person.id };
+  if (input.id) {
+    await visibleTask(s, input.id);
+    check((await s.admin.from('tasks').update(row).eq('id', input.id)).error);
+  } else check((await s.admin.from('tasks').insert({ ...row, org_id: org, conversation_id: chat?.id ?? null, contact_id: chat?.contact_id ?? null })).error);
+  return null;
+}
+
+async function visibleTask({ mine }: Session, id: string) {
+  const r = await mine.from('tasks').select('id').eq('id', id).maybeSingle(); // RLS: los propios, o todos si es administrador o supervisor.
+  check(r.error);
+  if (!r.data) throw new CommerceError('No tienes acceso a este seguimiento.');
+}
+
+export async function finishTask(s: Session, input: TaskResult) {
+  await actor(s);
+  await visibleTask(s, input.id);
+  const today = new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10); // Fecha en Colombia.
+  const r = await s.admin.from('tasks').update(input.done ? { done: true, contacted: input.contacted, contacted_at: input.contacted ? today : null, result_notes: input.notes || null } : { done: false }).eq('id', input.id);
+  check(r.error);
+  return null;
+}
+
+export async function removeTask(s: Session, id: string) {
+  await actor(s);
+  await visibleTask(s, id);
+  check((await s.admin.from('tasks').delete().eq('id', id)).error);
+  return null;
+}

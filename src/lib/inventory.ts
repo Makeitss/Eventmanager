@@ -1,0 +1,190 @@
+import { z } from 'zod';
+
+const short = (max: number) => z.string().trim().max(max);
+export const product = z.object({
+  name: short(150).min(1, 'Escribe el nombre del producto'),
+  category: short(80),
+  /** En pesos. Solo lo ve el equipo: la IA nunca lo recibe. */
+  price: z.number().int().min(0).max(10_000_000_000).nullable(),
+  /** Otros precios, tal como vienen: «Mayorista: 4.500.000». Solo para el equipo. */
+  otherPrices: short(300),
+  available: z.boolean().nullable(),
+  stock: z.number().int().min(0).max(1_000_000).nullable(),
+  details: short(600),
+});
+export type ProductData = z.infer<typeof product>;
+export interface Product extends ProductData { id: string }
+export const MAX_PRODUCTS = 2000;
+export const productInput = product.extend({ id: z.string().uuid().optional() });
+export const importInput = z.object({ items: z.array(product).min(1).max(MAX_PRODUCTS), replace: z.boolean() });
+export const removeInput = z.object({ id: z.string().uuid() });
+
+// ---------- Tablas (Excel, CSV) ----------
+export const ROLES = { name: 'Nombre', price: 'Precio', other: 'Otro precio', stock: 'Existencias', category: 'Categoría', detail: 'Detalle', ignore: 'No usar' } as const;
+export type Role = keyof typeof ROLES;
+export interface Mapping { header: number; roles: Role[] }
+const cell = z.string().max(500);
+export const tableInput = z.object({ rows: z.array(z.array(cell).max(40)).min(1).max(15) });
+export const CHUNK = 1800;
+export const textInput = z.object({ text: z.string().min(1).max(CHUNK * 2) });
+export interface Organized { items: ProductData[]; doubtful: string[] }
+
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+/** «$4.800.000», «4,800,000.00», «4800000» o «4,8 millones» → 4800000. */
+export function money(value: string): number | null {
+  const s = plain(value).replace(/cop|\$|\s/g, '');
+  const millions = /^(\d+(?:[.,]\d+)?)(?:millones|millon|m)$/.exec(s);
+  if (millions) return Math.round(parseFloat(millions[1]!.replace(',', '.')) * 1_000_000);
+  const thousands = /^(\d+)(?:mil|k)$/.exec(s);
+  if (thousands) return Number(thousands[1]) * 1000;
+  if (/^\d{1,3}(?:[.,']\d{3})+(?:[.,]\d{1,2})?$/.test(s)) return Number(s.replace(/[.,]\d{1,2}$/, '').replace(/\D/g, ''));
+  return /^\d+(?:[.,]\d+)?$/.test(s) ? Math.round(parseFloat(s.replace(',', '.'))) : null;
+}
+/** Existencias: un número o palabras como «sí» y «agotado». Lo que no se entiende queda sin confirmar. */
+export function availability(value: string): Pick<ProductData, 'available' | 'stock'> {
+  const s = plain(value).trim();
+  const n = /^(\d{1,6})(?:[.,]0+)?(?:\s*(?:unds?|unidades?|uds?|disponibles?)\.?)?$/.exec(s);
+  if (n) return { stock: Number(n[1]), available: Number(n[1]) > 0 };
+  if (/^(no|agotad\w*|sin (stock|existencias?)|no hay|no disponible|x)$/.test(s)) return { stock: 0, available: false };
+  if (/^(si|disponibles?|hay|en stock|ok)$/.test(s)) return { stock: null, available: true };
+  return { stock: null, available: null };
+}
+
+/** Títulos de columnas internas: lo que le cuesta al negocio nunca entra al inventario. */
+export const isCost = (title: string) => /cost|compra|proveed|utilidad|ganancia|margen|rentab/.test(plain(title));
+const HEADERS: [Role, RegExp][] = [
+  ['ignore', /cost|compra|proveed|utilidad|ganancia|margen|rentab|\biva\b|codigo|^cod\b|^id$|sku|fecha|^#$|^no\.?$/], ['stock', /stock|existencia|cantidad|^cant|unidades|disponib|inventario/], ['name', /producto|nombre|modelo|equipo|articulo|referencia|descripcion|^item/],
+  ['other', /mayor|credito|tarjeta|addi|cuota|promo|oferta|distribuidor/], ['price', /precio|valor|publico|p\.?v\.?p|venta|contado/], ['category', /categoria|marca|linea|tipo|familia/], ['detail', /color|capacidad|memoria|almacen|ram|estado|garantia|detalle|observ|nota|condicion|bateria|caracter/],
+];
+/** Reconoce las columnas por su título. Es el punto de partida y el respaldo si la IA no responde. */
+export function guessMapping(rows: string[][]): Mapping {
+  const width = Math.max(...rows.map((r) => r.length));
+  let best = { header: -1, hits: 1, roles: [] as Role[] };
+  rows.slice(0, 15).forEach((row, i) => {
+    const roles = Array.from({ length: width }, (_, c): Role => { const t = plain(row[c] ?? '').trim(); return (t && HEADERS.find(([, re]) => re.test(t))?.[0]) || 'ignore'; });
+    const hits = roles.filter((r) => r !== 'ignore').length;
+    if (hits > best.hits) best = { header: i, hits, roles };
+  });
+  return tidy({ header: best.header, roles: best.roles.length ? best.roles : Array.from({ length: width }, (_, c): Role => (c === 0 ? 'name' : 'detail')) });
+}
+/** Un solo nombre y un solo precio principal; lo que sobra se conserva como detalle u otro precio. */
+export function tidy(m: Mapping): Mapping {
+  let name = false, price = false, stock = false;
+  const roles = m.roles.map((r): Role => {
+    if (r === 'name') { if (name) return 'detail'; name = true; }
+    if (r === 'price') { if (price) return 'other'; price = true; }
+    if (r === 'stock') { if (stock) return 'detail'; stock = true; }
+    return r;
+  });
+  if (!name) { const i = roles.findIndex((r) => r === 'detail' || r === 'category'); roles[Math.max(0, i)] = 'name'; }
+  return { header: m.header, roles };
+}
+/** Copia cada celda tal cual: aquí no interviene ninguna IA, así que un precio no puede cambiar. */
+export function tableToProducts(rows: string[][], m: Mapping, thousands = false): ProductData[] {
+  const titles = m.header >= 0 ? rows[m.header] ?? [] : [];
+  const out: ProductData[] = [];
+  let section = '';
+  for (const row of rows.slice(m.header + 1)) {
+    const filled = row.filter((c) => c.trim());
+    if (!filled.length) continue;
+    // Una fila con un solo texto («SAMSUNG») es el título de una sección.
+    if (filled.length === 1 && m.roles.length > 1 && money(filled[0]!) === null) { section = filled[0]!.trim().slice(0, 80); continue; }
+    const item: ProductData = { name: '', category: section, price: null, otherPrices: '', available: null, stock: null, details: '' };
+    const details: string[] = [], others: string[] = [];
+    m.roles.forEach((role, c) => {
+      const value = (row[c] ?? '').trim().replace(/\s+/g, ' ');
+      if (!value || role === 'ignore') return;
+      const title = (titles[c] ?? '').trim();
+      const label = title ? `${title}: ${value}` : value;
+      if (role === 'name') item.name = value.slice(0, 150);
+      else if (role === 'category') item.category = value.slice(0, 80);
+      else if (role === 'stock') Object.assign(item, availability(value));
+      else if (role === 'detail') details.push(label);
+      else {
+        const amount = money(value);
+        const scaled = amount === null ? null : thousands ? amount * 1000 : amount;
+        if (role === 'price' && scaled !== null) item.price = scaled;
+        else others.push(scaled === null ? label : `${title || 'Otro precio'}: ${cop(scaled)}`);
+      }
+    });
+    if (!item.name) continue;
+    out.push({ ...item, details: details.join(' · ').slice(0, 600), otherPrices: others.join(' · ').slice(0, 300) });
+  }
+  return out;
+}
+export const cop = (n: number) => `$${n.toLocaleString('es-CO')}`;
+/** Mismo producto: igual nombre y detalles. */
+export const productKey = (p: Pick<ProductData, 'name' | 'details'>) => `${tokens(p.name).join(' ')}|${tokens(p.details).join(' ')}`;
+
+export function parseCsv(text: string): string[][] {
+  const first = text.split('\n', 1)[0] ?? '';
+  const sep = [';', '\t', ','].map((s) => [s, first.split(s).length] as const).sort((a, b) => b[1] - a[1])[0]![0];
+  const rows: string[][] = [[]];
+  let value = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) { if (ch === '"') { if (text[i + 1] === '"') { value += '"'; i++; } else quoted = false; } else value += ch; }
+    else if (ch === '"' && !value) quoted = true;
+    else if (ch === sep) { rows.at(-1)!.push(value); value = ''; }
+    else if (ch === '\n') { rows.at(-1)!.push(value); value = ''; rows.push([]); }
+    else if (ch !== '\r') value += ch;
+  }
+  rows.at(-1)!.push(value);
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+
+// ---------- Detección ----------
+const VARIANTS = new Set(['pro', 'max', 'plus', 'ultra', 'mini', 'air', 'fe', 'lite', 'se']);
+const COMMON = new Set('para con sin por del los las una uno que tiene tienen hay nuevo nueva nuevos usado usada usados sellado negro negra blanco blanca azul verde rojo rosa gris color titanio dorado natural original garantia meses gb tb ram bateria caja libre equipo producto precio precios valor quiero busco hola dia dias mas muy como cuanto otro otra ese esa este esta disponible disponibles detalle estado memoria capacidad'.split(' '));
+export function tokens(s: string): string[] {
+  const t = plain(s).replace(/\b(ifon|ifone|aifon|iphon|ihpone|iphome|aifone)\b/g, 'iphone').replace(/\bpromax\b/g, 'pro max').replace(/(\d)\s*(?:gb|gigas?)\b/g, '$1 ').replace(/(\d{2,})\s*g\b/g, '$1 ').replace(/(\d)\s*(?:tb|teras?)\b/g, '$1tb ')
+    .replace(/([a-z]{3,})(\d)/g, '$1 $2').replace(/(\d)([a-z]{3,})/g, '$1 $2');
+  return (t.match(/[a-z]+\d+[a-z]*|\d+[a-z]*|[a-z]{2,}/g) ?? []).map((w) => (w.length >= 5 && !/\d/.test(w) ? w.replace(/([rlnd])es$|s$/, '$1') : w));
+}
+/** Igual salvo una letra cambiada, de más o de menos. */
+function near(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const [x, y] = [a.slice(i), b.slice(i)];
+  return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y;
+}
+/**
+ * Productos de los que habla el cliente, del más probable al menos probable.
+ * `messages` va del más nuevo al más antiguo: lo último que dijo pesa más.
+ */
+export function matchProducts<T extends ProductData>(messages: string[], items: T[], limit = 6): T[] {
+  if (!items.length) return [];
+  const index = items.map((item) => ({ item, name: new Set(tokens(`${item.name} ${item.category}`)), extra: new Set(tokens(item.details)) }));
+  const df = new Map<string, number>();
+  for (const x of index) for (const t of new Set([...x.name, ...x.extra])) df.set(t, (df.get(t) ?? 0) + 1);
+  const vocabulary = [...df.keys()].filter((t) => t.length >= 5 && !/\d/.test(t));
+  const said = new Map<string, number>();
+  messages.slice(0, 6).forEach((m, i) => {
+    for (const raw of tokens(m)) {
+      const t = df.has(raw) ? raw : raw.length >= 5 && !COMMON.has(raw) ? vocabulary.find((v) => near(raw, v)) : undefined;
+      if (t && !said.has(t)) said.set(t, 1 - i * 0.15);
+    }
+  });
+  const weight = (t: string) => Math.log(1 + items.length / df.get(t)!) + 0.3;
+  const specific = (t: string) => VARIANTS.has(t) || /\d/.test(t);
+  const anchor = (t: string) => !VARIANTS.has(t) && !COMMON.has(t) && !/^\d+$/.test(t) && t.length >= 2;
+  const scored = index.flatMap((x, i) => {
+    if (![...said.keys()].some((t) => anchor(t) && x.name.has(t))) return [];
+    let score = 0;
+    for (const [t, w] of said) score += x.name.has(t) ? weight(t) * w : x.extra.has(t) ? weight(t) * w * 0.5 : specific(t) ? -weight(t) * w * 0.8 : 0;
+    for (const t of x.name) if (specific(t) && !said.has(t)) score -= 0.15;
+    return score > 0 ? [{ item: x.item, score, i }] : [];
+  }).sort((a, b) => b.score - a.score || a.i - b.i);
+  const best = scored[0]?.score ?? 0;
+  return scored.filter((s) => s.score >= best * 0.55).slice(0, limit).map((s) => s.item);
+}
+/** Productos que la respuesta da por existentes sin que el inventario lo confirme. */
+export function unconfirmedStock(reply: string, items: ProductData[]): string[] {
+  const key = (p: ProductData) => tokens(p.name).filter((t) => !/^\d{3,}$/.test(t)); // Sin la capacidad: «tenemos el S25 Ultra».
+  const said = (reply.match(/[^.!?\n]+/g) ?? []).filter((s) => /\b(tenemos|disponibles?|hay|en stock)\b/.test(plain(s)) && !/\bno\b/.test(plain(s))).map((s) => new Set(tokens(s)));
+  const inside = (s: Set<string>, p: ProductData) => key(p).length > 0 && key(p).every((t) => s.has(t));
+  const ready = items.filter((p) => p.available).map(key);
+  // «iPhone 16» también está dentro de «iPhone 16 Pro»: si la frase habla de uno que sí hay, no cuenta.
+  return items.filter((p) => !p.available && said.some((s) => inside(s, p) && !ready.some((r) => r.every((t) => s.has(t)) && key(p).every((t) => r.includes(t))))).map((p) => p.name);
+}

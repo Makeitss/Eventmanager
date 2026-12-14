@@ -1,0 +1,299 @@
+// IA copiloto. Solo servidor. La IA propone; una persona decide. Lo único que sale solo es un borrador cuyo contador venció (ai-autopilot.server.ts).
+// La clave se guarda cifrada y nunca vuelve al navegador ni a los registros.
+import { z } from 'zod';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '@/integrations/supabase/types';
+import { TYPE_LABEL } from './analysis/rules';
+import { behaviour, DEFAULT_MODEL, MODELS, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData } from './ai';
+import { AiError, testKey } from './ai-providers.server';
+import { decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
+import { listProducts } from './inventory.server';
+import { sendMessage } from './send.server';
+import type { SendResult } from './send';
+
+export { AiError, loadKeys };
+type Client = SupabaseClient<Database>;
+export interface Session { admin: Client; mine: Client; userId: string }
+/** Fecha de envío de un borrador que solo sale si una persona lo aprueba. */
+export const NEVER = '9999-12-31T00:00:00Z';
+function check(error: { message: string } | null) {
+  if (error) throw new Error(error.message);
+}
+
+// ---------- Permisos ----------
+export async function actor({ mine, userId }: Session) {
+  const [org, manager, admin] = await Promise.all([mine.rpc('current_org'), mine.rpc('is_manager'), mine.rpc('has_role', { _user_id: userId, _role: 'admin' })]);
+  check(org.error ?? manager.error ?? admin.error);
+  if (!org.data) throw new AiError('Tu cuenta no tiene acceso.');
+  return { org: org.data, manager: manager.data === true, admin: admin.data === true };
+}
+export async function trainer(s: Session) {
+  const who = await actor(s);
+  if (!who.manager) throw new AiError('Solo un administrador o supervisor puede entrenar la IA.');
+  return who;
+}
+
+// ---------- Entrenamiento ----------
+async function ensureProfile(s: Session, org: string, advisorId: string | null): Promise<Profile> {
+  const found = await findProfile(s.admin, org, advisorId);
+  if (found) return found;
+  let name = 'General';
+  if (advisorId) {
+    const p = await s.admin.from('profiles').select('full_name').eq('id', advisorId).eq('org_id', org).maybeSingle();
+    check(p.error);
+    if (!p.data) throw new AiError('Esa persona no está en el equipo.');
+    name = p.data.full_name;
+  }
+  // El envío automático queda apagado de forma explícita: la base lo trae encendido.
+  const r = await s.admin.from('ai_training_profiles').insert({ org_id: org, advisor_id: advisorId, name, provider: 'groq', model: DEFAULT_MODEL, auto_send_enabled: false }).select('*').single();
+  check(r.error);
+  return r.data!;
+}
+const toBehaviour = (p: Profile): Behaviour => ({
+  enabled: p.enabled ?? true, model: p.model && p.model in MODELS ? p.model : DEFAULT_MODEL, systemPrompt: p.system_prompt, tone: p.tone ?? '', businessInfo: p.business_info ?? '',
+  rulesDo: p.rules_do ?? '', rulesDont: p.rules_dont ?? '', escalation: p.escalation_rules ?? '', signature: p.signature ?? '',
+});
+
+export async function loadTraining(s: Session): Promise<TrainingData> {
+  const { org, admin } = await trainer(s);
+  const [people, profiles, knowledge, examples, settings] = await Promise.all([
+    s.admin.from('profiles').select('id,full_name,active').eq('org_id', org).order('full_name'),
+    s.admin.from('ai_training_profiles').select('*').eq('org_id', org).order('created_at'),
+    s.admin.from('ai_knowledge_items').select('id,profile_id,kind,title,content,enabled').eq('org_id', org).neq('kind', 'inventory').order('title').limit(500),
+    s.admin.from('ai_examples').select('id,profile_id,customer_message,ideal_reply').eq('org_id', org).order('created_at').limit(300),
+    s.admin.from('org_settings').select('global_auto_send_enabled').eq('org_id', org).single(),
+  ]);
+  check(people.error ?? profiles.error ?? knowledge.error ?? examples.error ?? settings.error);
+  const rows = profiles.data ?? [];
+  const versions = rows.length ? await s.admin.from('ai_prompt_versions').select('id,profile_id,version,snapshot,created_by,created_at').in('profile_id', rows.map((p) => p.id)).order('version', { ascending: false }).limit(100) : { data: [], error: null };
+  check(versions.error);
+  const keys = await Promise.all(rows.map((p) => decryptKeys(p.api_key_secret_ref).catch(() => ({} as Awaited<ReturnType<typeof decryptKeys>>))));
+  const general = rows.find((p) => p.advisor_id === null && p.line_id === null);
+  const owner = new Map(rows.map((p) => [p.id, p.advisor_id]));
+  const advisorOf = (profileId: string | null) => (profileId ? owner.get(profileId) ?? null : null);
+  return {
+    canSetKey: admin, serverKeys: { groq: !!process.env['GROQ_API_KEY'], nvidia: !!process.env['NVIDIA_API_KEY'] },
+    auto: { enabled: settings.data!.global_auto_send_enabled && general?.auto_send_enabled === true, minutes: Math.max(1, Math.round((general?.countdown_seconds ?? 300) / 60)), businessOnly: general?.auto_send_business_hours_only === true },
+    people: (people.data ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name })),
+    profiles: rows.map((p, i) => ({ ...toBehaviour(p), id: p.id, advisorId: p.advisor_id, keys: { groq: !!keys[i]!.groq, nvidia: !!keys[i]!.nvidia } })),
+    knowledge: (knowledge.data ?? []).map((k) => ({ id: k.id, advisorId: advisorOf(k.profile_id), kind: (['faq', 'policy'] as const).find((x) => x === k.kind) ?? 'snippet', title: k.title ?? '', content: k.content, enabled: k.enabled ?? true })),
+    examples: (examples.data ?? []).map((e) => ({ id: e.id, advisorId: advisorOf(e.profile_id), customer: e.customer_message, reply: e.ideal_reply })),
+    versions: (versions.data ?? []).flatMap((v) => {
+      const snapshot = behaviour.safeParse(v.snapshot);
+      return snapshot.success ? [{ id: v.id, advisorId: advisorOf(v.profile_id), version: v.version, at: v.created_at, by: people.data?.find((p) => p.id === v.created_by)?.full_name ?? '', behaviour: snapshot.data }] : [];
+    }),
+  };
+}
+
+export async function saveProfile(s: Session, advisorId: string | null, input: Behaviour) {
+  const { org } = await trainer(s);
+  const profile = await ensureProfile(s, org, advisorId);
+  const r = await s.admin.from('ai_training_profiles').update({
+    enabled: input.enabled, provider: 'groq', model: input.model, system_prompt: input.systemPrompt, tone: input.tone || null, business_info: input.businessInfo || null, rules_do: input.rulesDo || null, rules_dont: input.rulesDont || null,
+    escalation_rules: input.escalation || null, signature: input.signature || null, updated_at: new Date().toISOString(),
+  }).eq('id', profile.id);
+  check(r.error);
+  const last = await s.admin.from('ai_prompt_versions').select('version').eq('profile_id', profile.id).order('version', { ascending: false }).limit(1);
+  check(last.error);
+  check((await s.admin.from('ai_prompt_versions').insert({ profile_id: profile.id, version: (last.data?.[0]?.version ?? 0) + 1, snapshot: { ...input }, created_by: s.userId })).error);
+  return null;
+}
+
+export async function saveKey(s: Session, advisorId: string | null, provider: Provider, key: string | null) {
+  const { org, admin } = await trainer(s);
+  if (!admin) throw new AiError('Solo un administrador puede cambiar la clave.');
+  if (key) await testKey(provider, key); // Solo se guarda si funciona.
+  const profile = await ensureProfile(s, org, advisorId);
+  const keys = await decryptKeys(profile.api_key_secret_ref).catch(() => ({} as Awaited<ReturnType<typeof decryptKeys>>));
+  if (key) keys[provider] = key; else delete keys[provider];
+  check((await s.admin.from('ai_training_profiles').update({ api_key_secret_ref: Object.keys(keys).length ? await encryptKeys(keys) : null, updated_at: new Date().toISOString() }).eq('id', profile.id)).error);
+  await audit(s, org, key ? 'ai_key_saved' : 'ai_key_removed', profile.id, { provider });
+  return null;
+}
+async function audit(s: Session, org: string, action: string, id: string, meta: Record<string, string | number | boolean>) {
+  const r = await s.admin.from('audit_log').insert({ org_id: org, user_id: s.userId, action, entity: 'ai', entity_id: id, meta });
+  if (r.error) console.error(`[ia] No se registró la auditoría: ${r.error.message}`);
+}
+
+/** Enciende o apaga el envío al vencer el contador. Vale para todo el equipo. */
+export async function saveAuto(s: Session, auto: AutoSettings) {
+  const { org, admin } = await trainer(s);
+  if (!admin) throw new AiError('Solo un administrador puede cambiar el envío automático.');
+  const profile = await ensureProfile(s, org, null);
+  check((await s.admin.from('ai_training_profiles').update({ auto_send_enabled: auto.enabled, countdown_seconds: auto.minutes * 60, auto_send_business_hours_only: auto.businessOnly }).eq('id', profile.id)).error);
+  check((await s.admin.from('org_settings').update({ global_auto_send_enabled: auto.enabled }).eq('org_id', org)).error);
+  // Al apagarlo, lo que estaba contando se detiene y no revive si se vuelve a encender.
+  if (!auto.enabled) check((await s.admin.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('org_id', org).eq('status', 'pending')).error);
+  await audit(s, org, 'ai_auto_send', org, { ...auto });
+  return null;
+}
+
+export async function saveKnowledge(s: Session, input: KnowledgeInput) {
+  const { org } = await trainer(s);
+  const row = { kind: input.kind, title: input.title, content: input.content, enabled: input.enabled, updated_at: new Date().toISOString() };
+  const r = input.id ? await s.admin.from('ai_knowledge_items').update(row).eq('id', input.id).eq('org_id', org)
+    : await s.admin.from('ai_knowledge_items').insert({ ...row, org_id: org, profile_id: (await ensureProfile(s, org, input.advisorId)).id });
+  check(r.error);
+  return null;
+}
+export async function saveExample(s: Session, input: ExampleInput) {
+  const { org } = await trainer(s);
+  const row = { customer_message: input.customer, ideal_reply: input.reply };
+  const r = input.id ? await s.admin.from('ai_examples').update(row).eq('id', input.id).eq('org_id', org)
+    : await s.admin.from('ai_examples').insert({ ...row, org_id: org, profile_id: (await ensureProfile(s, org, input.advisorId)).id });
+  check(r.error);
+  return null;
+}
+export async function removeItem(s: Session, table: 'ai_knowledge_items' | 'ai_examples', id: string) {
+  const { org } = await trainer(s);
+  check((await s.admin.from(table).delete().eq('id', id).eq('org_id', org)).error);
+  return null;
+}
+
+// ---------- Probador ----------
+/** Probador: no toca clientes ni guarda nada. */
+export async function tryReply(s: Session, advisorId: string | null, turns: Turn[]): Promise<Reply> {
+  const { org } = await trainer(s);
+  return (await write(s.admin, org, advisorId, turns, null, '', await listProducts(s.admin, org))).result;
+}
+
+// ---------- Borradores ----------
+export async function latestMessage(db: Client, conversationId: string) {
+  const r = await db.from('messages').select('id').eq('conversation_id', conversationId).order('t', { ascending: false }).order('created_at', { ascending: false }).limit(1);
+  check(r.error);
+  return r.data?.[0]?.id ?? null;
+}
+
+/** Redacta y guarda el borrador de un chat. `countdown`: segundos para enviarse solo, o null si espera a una persona. */
+export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null }) {
+  const c = await db.from('conversations').select('id,org_id,line_id,assigned_to,stage,models,products,contacts(display_name,phone,cities,do_not_contact),whatsapp_lines(advisor_id)').eq('id', conversationId).single();
+  check(c.error);
+  const chat = c.data!;
+  const m = await db.from('messages').select('id,from_me,type,body,ack').eq('conversation_id', conversationId).order('t', { ascending: false }).order('created_at', { ascending: false }).limit(40);
+  check(m.error);
+  const rows = m.data ?? [];
+  const turns: Turn[] = rows.filter((x) => !(x.from_me && x.ack === -1)).reverse().map((x) => ({ out: x.from_me, body: x.body || (TYPE_LABEL[x.type] ?? '[adjunto]') }));
+  if (!turns.length) throw new AiError('Este chat todavía no tiene mensajes.');
+  const name = chat.contacts?.display_name ?? '';
+  const advisor = chat.assigned_to ?? chat.whatsapp_lines?.advisor_id ?? null;
+  // Si lo último es una foto o un audio sin texto, Respi no puede saber qué dice.
+  const unread = rows.slice(0, Math.max(0, rows.findIndex((x) => x.from_me) === -1 ? rows.length : rows.findIndex((x) => x.from_me)));
+  const media = unread.find((x) => !x.body);
+  const base = { org_id: chat.org_id, conversation_id: conversationId, line_id: chat.line_id, advisor_id: advisor, trigger_message_id: rows[0]!.id, countdown_seconds: o.countdown ?? 300 };
+  const blocked = async (reason: string, guidance: object = {}) => {
+    check((await db.from('ai_drafts').update({ status: 'stale', resolved_at: new Date().toISOString() }).eq('conversation_id', conversationId).in('status', ['pending', 'editing', 'blocked'])).error);
+    check((await db.from('ai_drafts').insert({ ...base, body: '', status: 'blocked', needs_human: true, block_reason: reason, guidance: { ...guidance }, scheduled_send_at: NEVER })).error);
+    return null;
+  };
+  if (chat.contacts?.do_not_contact) { if (o.userId) throw new AiError('Este cliente pidió no ser contactado.'); return blocked('Este cliente pidió no ser contactado.'); }
+  if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`);
+  const { result, ...w } = await write(db, chat.org_id, advisor, turns, {
+    name: /\d{5}/.test(name) ? '' : name.split(/\s+/)[0] ?? '', city: chat.contacts?.cities?.[0] ?? '', stage: chat.stage, interest: (chat.models?.length ? chat.models : chat.products ?? []).join(', '),
+  }, o.instruction, await listProducts(db, chat.org_id));
+  if ((await latestMessage(db, conversationId)) !== rows[0]!.id) { if (o.userId) throw new AiError('Llegó un mensaje nuevo mientras se redactaba. Pide el borrador otra vez.'); return null; }
+  const guidance = { siguiente_mejor_accion: result.nextStep, datos_que_faltan: result.missing };
+  if (result.silent) return blocked(result.reason, guidance);
+  // Solo puede haber un borrador vivo por chat. Uno automático nunca reemplaza al que ya está viendo una persona.
+  if (o.userId) check((await db.from('ai_drafts').update({ status: 'discarded', block_reason: 'Reemplazado por otro borrador', resolved_by: o.userId, resolved_at: new Date().toISOString() }).eq('conversation_id', conversationId).in('status', ['pending', 'editing', 'blocked'])).error);
+  const r = await db.from('ai_drafts').insert({
+    ...base, body: result.reply, needs_human: result.needsHuman, block_reason: result.reason || null, guidance, model: w.model, prompt_version_id: w.versionId, tokens_in: w.tokensIn, tokens_out: w.tokensOut, latency_ms: w.latency,
+    scheduled_send_at: o.countdown === null || result.needsHuman ? NEVER : new Date(Date.now() + o.countdown * 1000).toISOString(),
+  });
+  if (r.error?.code === '23505') { if (o.userId) throw new AiError('Otra persona acaba de pedir un borrador para este chat.'); return null; }
+  check(r.error);
+  return null;
+}
+
+async function visibleChat(s: Session, conversationId: string) {
+  await actor(s);
+  const c = await s.mine.from('conversations').select('id').eq('id', conversationId).maybeSingle();
+  check(c.error);
+  if (!c.data) throw new AiError('No tienes acceso a esta conversación.');
+}
+export async function suggest(s: Session, conversationId: string, instruction: string) {
+  await visibleChat(s, conversationId);
+  return draftFor(s.admin, conversationId, { userId: s.userId, instruction, countdown: null });
+}
+/** Pausa o reactiva a Respi en un chat. */
+export async function setChatAi(s: Session, conversationId: string, on: boolean) {
+  await visibleChat(s, conversationId);
+  check((await s.admin.from('conversations').update({ ai_mode: on ? 'copilot' : 'off' }).eq('id', conversationId)).error);
+  if (!on) check((await s.admin.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('conversation_id', conversationId).eq('status', 'pending')).error);
+  return null;
+}
+const HOLD_MS = 120_000;
+/** Alguien está escribiendo: el contador no vence en los próximos dos minutos. */
+export async function holdDraft(s: Session, draftId: string) {
+  const draft = await liveDraft(s, draftId);
+  const until = new Date(Date.now() + HOLD_MS).toISOString();
+  check((await s.admin.from('ai_drafts').update({ scheduled_send_at: until }).eq('id', draft.id).eq('status', 'pending').lt('scheduled_send_at', until)).error);
+  return null;
+}
+export async function stopCountdown(s: Session, draftId: string) {
+  const draft = await liveDraft(s, draftId);
+  check((await s.admin.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('id', draft.id).eq('status', 'pending')).error);
+  return null;
+}
+
+async function liveDraft(s: Session, draftId: string) {
+  await actor(s);
+  const r = await s.mine.from('ai_drafts').select('id,conversation_id,status,body,trigger_message_id,prompt_version_id').eq('id', draftId).maybeSingle();
+  check(r.error);
+  if (!r.data) throw new AiError('No tienes acceso a este borrador.');
+  if (r.data.status !== 'pending') throw new AiError('Este borrador ya fue enviado, descartado o reemplazado.');
+  return r.data;
+}
+interface DraftRow { id: string; conversation_id: string; body: string; prompt_version_id: string | null }
+async function feedback(db: Client, draft: DraftRow, outcome: string, final: string | null, reason: string | null) {
+  const v = draft.prompt_version_id ? await db.from('ai_prompt_versions').select('profile_id').eq('id', draft.prompt_version_id).maybeSingle() : null;
+  const r = await db.from('ai_feedback').insert({ draft_id: draft.id, profile_id: v?.data?.profile_id ?? null, outcome, original: draft.body, final, reason });
+  if (r.error) console.error(`[ia] No se guardó el aprendizaje: ${r.error.message}`);
+}
+
+export async function sendDraft(s: Session, draftId: string, text: string): Promise<SendResult> {
+  const draft = await liveDraft(s, draftId);
+  if ((await latestMessage(s.admin, draft.conversation_id)) !== draft.trigger_message_id) {
+    await expireDrafts(s.admin, draft.conversation_id);
+    throw new AiError('La conversación cambió después de este borrador. Pide uno nuevo.');
+  }
+  const edited = text !== draft.body;
+  const status = edited ? 'sent_edited' as const : 'sent' as const;
+  // Quien cambie el estado primero es el único que envía.
+  const claim = await s.admin.from('ai_drafts').update({ status, final_body: text, resolved_by: s.userId, resolved_at: new Date().toISOString() }).eq('id', draft.id).eq('status', 'pending').select('id');
+  check(claim.error);
+  if (!claim.data?.length) throw new AiError('Este borrador ya fue enviado, descartado o reemplazado.');
+  return deliver(s.admin, s.mine, s.userId, draft, text, status);
+}
+/** Envía un borrador que ya fue tomado (su estado ya cambió). El id del borrador es el del envío: no puede salir dos veces. */
+export async function deliver(db: Client, reader: Client, userId: string | null, draft: DraftRow, text: string, status: 'sent' | 'sent_edited' | 'auto_sent'): Promise<SendResult> {
+  let result: SendResult | null = null;
+  try {
+    result = await sendMessage(db, reader, userId, { conversationId: draft.conversation_id, clientId: draft.id, text }, draft.id);
+    return result;
+  } finally {
+    if (result?.ok) await feedback(db, draft, status === 'sent' ? 'accepted' : status === 'sent_edited' ? 'edited' : 'auto_sent', text, null);
+    else if (!(result && 'unknown' in result && result.unknown)) {
+      const queued = await db.from('outbound_queue').select('id').eq('client_msg_id', draft.id).maybeSingle();
+      // Si nunca entró a la cola (envíos apagados, límite…), el borrador vuelve a quedar disponible.
+      if (!queued.error) await db.from('ai_drafts').update(queued.data ? { status: 'failed' } : { status: 'pending', final_body: null, resolved_by: null, resolved_at: null }).eq('id', draft.id).eq('status', status);
+    }
+  }
+}
+
+export async function discardDraft(s: Session, draftId: string, reason: string) {
+  const draft = await liveDraft(s, draftId);
+  const r = await s.admin.from('ai_drafts').update({ status: 'discarded', resolved_by: s.userId, resolved_at: new Date().toISOString() }).eq('id', draft.id).eq('status', 'pending').select('id');
+  check(r.error);
+  if (r.data?.length) await feedback(s.admin, draft, 'discarded', null, reason || null);
+  return null;
+}
+
+/** Un mensaje nuevo, del cliente o del asesor, deja viejo el borrador. Nunca frena la recepción ni el envío. */
+export async function expireDrafts(db: Client, conversationId: string) {
+  try {
+    const latest = await latestMessage(db, conversationId);
+    if (latest) check((await db.from('ai_drafts').update({ status: 'stale', resolved_at: new Date().toISOString() }).eq('conversation_id', conversationId).in('status', ['pending', 'editing', 'blocked']).neq('trigger_message_id', latest)).error);
+  } catch (error) {
+    console.error(`[ia] No se pudo vencer el borrador: ${error instanceof Error ? error.message : 'error'}`);
+  }
+}

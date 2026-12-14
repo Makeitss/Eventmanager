@@ -28,6 +28,7 @@ import { Route as AppClientesRouteImport } from './routes/app.clientes'
 import { Route as AppConfiguracionRouteImport } from './routes/app.configuracion'
 import { Route as AppDashboardRouteImport } from './routes/app.dashboard'
 import { Route as AppEntrenamientoRouteImport } from './routes/app.entrenamiento'
+import { Route as AppEquipoRouteImport } from './routes/app.equipo'
 import { Route as AppLineasRouteImport } from './routes/app.lineas'
 import { Route as AppOportunidadesRouteImport } from './routes/app.oportunidades'
 import { Route as AppPipelineRouteImport } from './routes/app.pipeline'
@@ -129,6 +130,11 @@ const AppEntrenamientoRoute = AppEntrenamientoRouteImport.update({
   path: '/app/entrenamiento',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppEquipoRoute = AppEquipoRouteImport.update({
+  id: '/app/equipo',
+  path: '/app/equipo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppLineasRoute = AppLineasRouteImport.update({
   id: '/app/lineas',
   path: '/app/lineas',
@@ -174,6 +180,7 @@ export interface FileRoutesByFullPath {
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
   '/app/entrenamiento': typeof AppEntrenamientoRoute
+  '/app/equipo': typeof AppEquipoRoute
   '/app/lineas': typeof AppLineasRoute
   '/app/oportunidades': typeof AppOportunidadesRoute
   '/app/pipeline': typeof AppPipelineRoute
@@ -200,6 +207,7 @@ export interface FileRoutesByTo {
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
   '/app/entrenamiento': typeof AppEntrenamientoRoute
+  '/app/equipo': typeof AppEquipoRoute
   '/app/lineas': typeof AppLineasRoute
   '/app/oportunidades': typeof AppOportunidadesRoute
   '/app/pipeline': typeof AppPipelineRoute
@@ -227,6 +235,7 @@ export interface FileRoutesById {
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
   '/app/entrenamiento': typeof AppEntrenamientoRoute
+  '/app/equipo': typeof AppEquipoRoute
   '/app/lineas': typeof AppLineasRoute
   '/app/oportunidades': typeof AppOportunidadesRoute
   '/app/pipeline': typeof AppPipelineRoute
@@ -255,6 +264,7 @@ export interface FileRouteTypes {
     | '/app/configuracion'
     | '/app/dashboard'
     | '/app/entrenamiento'
+    | '/app/equipo'
     | '/app/lineas'
     | '/app/oportunidades'
     | '/app/pipeline'
@@ -281,6 +291,7 @@ export interface FileRouteTypes {
     | '/app/configuracion'
     | '/app/dashboard'
     | '/app/entrenamiento'
+    | '/app/equipo'
     | '/app/lineas'
     | '/app/oportunidades'
     | '/app/pipeline'
@@ -307,6 +318,7 @@ export interface FileRouteTypes {
     | '/app/configuracion'
     | '/app/dashboard'
     | '/app/entrenamiento'
+    | '/app/equipo'
     | '/app/lineas'
     | '/app/oportunidades'
     | '/app/pipeline'
@@ -334,6 +346,7 @@ export interface RootRouteChildren {
   AppConfiguracionRoute: typeof AppConfiguracionRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppEntrenamientoRoute: typeof AppEntrenamientoRoute
+  AppEquipoRoute: typeof AppEquipoRoute
   AppLineasRoute: typeof AppLineasRoute
   AppOportunidadesRoute: typeof AppOportunidadesRoute
   AppPipelineRoute: typeof AppPipelineRoute
@@ -477,6 +490,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppEntrenamientoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/app/equipo': {
+      id: '/app/equipo'
+      path: '/app/equipo'
+      fullPath: '/app/equipo'
+      preLoaderRoute: typeof AppEquipoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/app/lineas': {
       id: '/app/lineas'
       path: '/app/lineas'
@@ -534,6 +554,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppConfiguracionRoute: AppConfiguracionRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppEntrenamientoRoute: AppEntrenamientoRoute,
+  AppEquipoRoute: AppEquipoRoute,
   AppLineasRoute: AppLineasRoute,
   AppOportunidadesRoute: AppOportunidadesRoute,
   AppPipelineRoute: AppPipelineRoute,

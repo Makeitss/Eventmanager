@@ -38,12 +38,41 @@ use the editor.
 - Route-specific CRM views share the workspace shell and auth context; shared metadata defines a unique title and description for each content route.
 
 - / is the public landing; the CRM lives under /app/* and legacy paths 301-redirect there, so public and private surfaces stay separate.
-- Public sign-up is disabled; access is invite-only and /unirme only stores contact requests (anon insert-only table).
+- Public sign-up is disabled; access is invite-only and /unirme only stores contact requests, through a server function that limits spam; never insert into access_requests from the browser.
 - Sign-in accepts a username mapped to <username>@alvagara.local (no real inbox), so password recovery by email does not work for those accounts.
 - Non-admin roles see only /app (inbox); the shell renders "No tienes acceso" for other /app routes, while RLS limits rows to their lines.
+- Accounts are managed only in src/lib/team.server.ts (service role); every operation must call requireAdmin first and never return or log a password except the temporary one shown once to the admin.
+- The must_change_password flag lives in app_metadata, so only the server can clear it; "Ver como" is a read-only filter and never changes the session.
+- Commercial writes (stages, assignment, contact card, tasks) go only through src/lib/commerce.server.ts: it reads with the user's client first (RLS), then writes with the service role; errors meant for users are CommerceError.
+- Every stage change is recorded in stage_history; recompute must never write a stage over one set by hand, even if it was set while computing.
+- contacts.custom_fields.name_locked means the team edited the name, so WhatsApp sync must not replace saved_name.
+- Orders and catalog are out of the first version by the owner's decision.
 - Demo data shows only after an explicit toggle (localStorage flag) with a visible banner; signed-out /app shows a sign-in gate.
 
 ## WhatsApp bridge
 - The bridge lives in the private repo Makeitss/alvagara-whatsapp-bridge; the CRM talks to it only from server code (src/lib/bridge.*) using BRIDGE_URL/BRIDGE_API_KEY, so keys never reach the browser.
-- Bridge events land at /api/public/wa-ingest, verified by HMAC (BRIDGE_HMAC_SECRET, 5-min window); unsupported events return 501 so nothing is silently dropped.
+- Bridge events land at /api/public/wa-ingest, verified by HMAC (BRIDGE_HMAC_SECRET, 5-min window); only 400/422 mean "discard this event"; any other non-2xx makes the bridge keep it in its disk queue and retry, so nothing is silently dropped.
+- Ingestion (src/lib/ingest.server.ts) must stay idempotent: messages are unique by (line_id, wa_message_id), acks never go backwards, empty values never overwrite data, and a stage with stage_source 'manual' is never replaced by the rules.
+- Sending goes only through src/lib/send.server.ts: access is checked with the user's client (RLS), client_msg_id is unique, the WhatsApp id is derived from it before sending, and an unconfirmed send is never retried automatically; it stays at ack 0 until WhatsApp confirms it or settleUnconfirmed marks it failed (-1).
+- The bridge must refuse a send that waited more than 40 s in line, because the CRM stops waiting at 60 s.
+- Live updates use one Realtime channel (useLiveUpdates) that only invalidates queries; data is always re-read through RLS.
+- The analysis rules live in src/lib/analysis/rules.ts; never store the pairing QR in the database or log phone numbers or message text.
+- docs/PUESTA_EN_MARCHA.md lists the pending database messages and deployment order; keep it current.
 - A CRM line maps to a bridge line id via bridge_session_id, else the advisor's first name in lowercase.
+
+## AI copilot
+- The owner chose Groq and NVIDIA with keys entered in the CRM, as an explicit exception to the AI gateway rule; all calls go through ask() in src/lib/ai-providers.server.ts, which falls back to the next model. Keys are stored encrypted, never returned or logged.
+- The AI must never see or write prices: scrub() hides them from every prompt and any figure in a reply is rejected. Prices live only in the inventory, for the team.
+- The AI must not invent: ai-writer.server.ts checks numbers (inventedNumbers), promises (unsupported), stock (unconfirmedStock) and asks a second model to verify. If a draft cannot be backed, it is saved as 'blocked' and nothing is sent. Keep every check; the prompt alone is not enough.
+- Inventory items are ai_knowledge_items rows with kind 'inventory' and a JSON content; spreadsheet cells are copied by code (the AI only labels columns) and cost columns are always dropped.
+- Drafts are created on the bridge's ai_tick event and sent when scheduled_send_at passes (ai-autopilot.server.ts), only if org and profile switches are on. needs_human, sensitive topics, 3 automatic replies in a row or a 15-minute delay always wait for a person. scheduled_send_at 9999-12-31 means "never by itself".
+- A draft is claimed by changing its status before sending, and its id is the client_msg_id, so it can never go out twice. Any new message makes it stale (expireDrafts).
+- Emails, phones, ids and cards are redacted before calling a provider.
+
+## Reports, alerts and personal data
+- Dashboard and exports run in src/lib/reports.server.ts with the user's client (RLS) and read in pages of 1000; when a cap is hit they return partial: true and the UI must say so. Exports are admin only and fail if the audit_log row cannot be written.
+- Export files are built in the browser by src/lib/crm/write-sheet.ts. Customer text is always written as text, never as a formula.
+- Business hours, SLA, alerts and retention are edited only through saveOrgSettings; read them with useOrgSettings or loadConfig, never hard-code 9 to 18.
+- org_settings.ai.paused_lines lists the lines where Respi is paused; keep the other keys of that JSON when writing it.
+- Erasing a customer (admin.server.ts) deletes the chats and empties the contact last, so it can be retried. Nothing is purged automatically: retention only enables a button.
+- Alerts (src/lib/crm/alerts.ts) work only while the app is open.

@@ -1,0 +1,38 @@
+import { createServerFn } from '@tanstack/react-start';
+import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import { consentInput, contactId, exportInput, linePauseInput, rangeInput, settingsInput } from './admin';
+import type { Result } from './commerce';
+
+type Session = import('./commerce.server').Session;
+type Server = { admin: typeof import('./admin.server'); reports: typeof import('./reports.server') };
+/** Los errores previstos llegan con su mensaje; los demás, sin detalles internos. */
+async function run<T>(context: { supabase: Session['mine']; userId: string }, work: (server: Server, session: Session) => Promise<T>): Promise<Result<T>> {
+  const { CommerceError } = await import('./commerce.server');
+  try {
+    const [{ supabaseAdmin }, admin, reports] = await Promise.all([import('@/integrations/supabase/client.server'), import('./admin.server'), import('./reports.server')]);
+    return { ok: true, data: await work({ admin, reports }, { admin: supabaseAdmin, mine: context.supabase, userId: context.userId }) };
+  } catch (error) {
+    if (error instanceof CommerceError) return { ok: false, error: error.message };
+    console.error(`[administración] ${error instanceof Error ? error.message : 'error'}`);
+    return { ok: false, error: 'No se pudo completar la acción. Intenta de nuevo.' };
+  }
+}
+
+export const getDashboard = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => rangeInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.reports.dashboard(s, data)));
+export const getExport = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => exportInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.reports.exportFile(s, data.kind, data.range)));
+export const getContactFile = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => contactId.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.reports.contactFile(s, data.contactId)));
+export const saveConsent = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => consentInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.admin.setConsent(s, data)));
+export const deleteContactData = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => contactId.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.admin.eraseContact(s, data.contactId)));
+export const saveOrgSettings = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => settingsInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.admin.saveSettings(s, data)));
+export const pauseLineAi = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => linePauseInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.admin.pauseLine(s, data.lineId, data.paused)));
+export const getRetention = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth])
+  .handler(({ context }) => run(context, (x, s) => x.admin.retention(s)));
+export const purgeOldChats = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .handler(({ context }) => run(context, (x, s) => x.admin.purge(s)));

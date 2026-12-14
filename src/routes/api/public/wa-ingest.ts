@@ -1,9 +1,22 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { z } from 'zod';
 import { verifyBridgeSignature, bridgeLineId } from '@/lib/bridge.server';
 
 const STATES = ['pending_qr', 'connecting', 'online', 'offline', 'logged_out', 'banned', 'error'] as const;
-type State = (typeof STATES)[number];
+const connectionEvent = z.object({ state: z.enum(STATES), phone: z.string().regex(/^\d{7,15}$/).nullish() });
+const heartbeatEvent = z.object({
+  state: z.enum(STATES).optional(),
+  sent_last_hour: z.number().default(0),
+  last_event_at: z.number().nullish(),
+  uptime_s: z.number().default(0),
+  queue_len: z.number().default(0),
+  bridge_version: z.string().max(40).nullish(),
+});
 
+/**
+ * Respuestas para el puente: 2xx = guardado, se borra de su cola. 400/422 = el evento está mal y
+ * reintentarlo no sirve. Cualquier otra = lo conserva y reintenta, así no se pierde ningún mensaje.
+ */
 export const Route = createFileRoute('/api/public/wa-ingest')({
   server: {
     handlers: {
@@ -11,28 +24,61 @@ export const Route = createFileRoute('/api/public/wa-ingest')({
         const raw = await request.text();
         const ok = await verifyBridgeSignature(raw, request.headers.get('x-timestamp'), request.headers.get('x-signature'), process.env['BRIDGE_HMAC_SECRET'] ?? '');
         if (!ok) return new Response('Unauthorized', { status: 401 });
-        let body: { event?: string; line?: string; state?: string; qr?: string | null; sent_last_hour?: number; last_event_at?: number | null; uptime_s?: number; bridge_version?: string };
+        let body: unknown;
         try { body = JSON.parse(raw); } catch { return new Response('Bad JSON', { status: 400 }); }
-        if (!body.event || !body.line) return new Response('Missing event or line', { status: 400 });
-        const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-        const lines = await supabaseAdmin.from('whatsapp_lines').select('id,org_id,display_name,bridge_session_id');
-        if (lines.error) return new Response('DB error', { status: 503 });
-        const line = lines.data.find((l) => bridgeLineId(l) === body.line);
-        if (!line) return new Response('Unknown line', { status: 404 });
-        if (body.event === 'connection_update' && STATES.includes(body.state as State)) {
-          const r = await supabaseAdmin.from('whatsapp_lines').update({ status: body.state as State, last_qr: body.state === 'pending_qr' ? (body.qr ?? null) : null }).eq('id', line.id);
-          if (r.error) return new Response('DB error', { status: 503 });
-          if (body.state === 'logged_out' || body.state === 'banned') {
-            await supabaseAdmin.from('whatsapp_lines').update({ send_enabled: false }).eq('id', line.id);
+        const head = z.object({ event: z.string(), line: z.string() }).safeParse(body);
+        if (!head.success) return new Response('Missing event or line', { status: 400 });
+        const { supabaseAdmin: db } = await import('@/integrations/supabase/client.server');
+        const ingest = await import('@/lib/ingest.server');
+        try {
+          const lines = await db.from('whatsapp_lines').select('id,org_id,phone,display_name,bridge_session_id');
+          if (lines.error) throw new Error(lines.error.message);
+          const line = lines.data.find((l) => bridgeLineId(l) === head.data.line);
+          if (!line) return new Response('Unknown line', { status: 404 });
+          switch (head.data.event) {
+            case 'message_upsert': await ingest.ingestMessage(db, line, ingest.messageEvent.parse(body)); break;
+            case 'message_ack': await ingest.ingestAck(db, line, ingest.ackEvent.parse(body)); break;
+            case 'call': await ingest.ingestCall(db, line, ingest.callEvent.parse(body)); break;
+            case 'chat_batch': await ingest.ingestBatch(db, line, ingest.batchEvent.parse(body)); break;
+            case 'connection_update': {
+              const event = connectionEvent.parse(body);
+              const closed = event.state === 'logged_out' || event.state === 'banned';
+              // El QR no se guarda: la base deja leer la línea a su asesor, y quien tenga el QR puede vincularse.
+              const r = await db.from('whatsapp_lines').update({ status: event.state, last_qr: null, ...(closed ? { send_enabled: false } : {}) }).eq('id', line.id);
+              if (r.error) throw new Error(r.error.message);
+              const phone = event.phone?.replace(/^57(?=\d{10}$)/, '');
+              if (phone && phone !== line.phone) {
+                const p = await db.from('whatsapp_lines').update({ phone }).eq('id', line.id);
+                if (p.error) console.error(`[wa-ingest] El número vinculado ya está en otra línea (${p.error.code})`);
+              }
+              break;
+            }
+            case 'heartbeat': {
+              const { state, ...beat } = heartbeatEvent.parse(body);
+              const r = await db.from('whatsapp_lines').update({ last_heartbeat_at: new Date().toISOString(), heartbeat: { ...beat, last_event_at: beat.last_event_at ?? null, bridge_version: beat.bridge_version ?? null }, ...(state ? { status: state } : {}) }).eq('id', line.id);
+              if (r.error) throw new Error(r.error.message);
+              await ingest.refreshStale(db, line);
+              if (state === 'online' && beat.queue_len === 0) await ingest.settleUnconfirmed(db, line);
+              break;
+            }
+            // No guarda nada: es la señal para redactar y para enviar lo que venció.
+            case 'ai_tick': return Response.json({ ok: true, ...(await (await import('@/lib/ai-autopilot.server')).tick(db, line)) });
+            default: return new Response('Event not supported', { status: 501 });
           }
-        } else if (body.event === 'heartbeat') {
-          const r = await supabaseAdmin.from('whatsapp_lines').update({ last_heartbeat_at: new Date().toISOString(), heartbeat: { sent_last_hour: body.sent_last_hour ?? 0, last_event_at: body.last_event_at ?? null, uptime_s: body.uptime_s ?? 0, bridge_version: body.bridge_version ?? null }, ...(STATES.includes(body.state as State) ? { status: body.state as State } : {}) }).eq('id', line.id);
-          if (r.error) return new Response('DB error', { status: 503 });
-        } else {
-          // Message, ack and call ingestion arrive in Phase 2; not accepted yet so nothing is silently lost.
-          return new Response('Event not enabled yet', { status: 501 });
+          return Response.json({ ok: true });
+        } catch (error) {
+          // Nunca registrar el contenido: solo el tipo de evento y la causa.
+          if (error instanceof z.ZodError) {
+            console.error(`[wa-ingest] ${head.data.event} con formato inválido: ${error.issues.map((i) => i.path.join('.')).join(', ')}`);
+            return new Response('Invalid event', { status: 400 });
+          }
+          if (error instanceof ingest.RejectedEvent) {
+            console.error(`[wa-ingest] ${head.data.event} rechazado por la base (${error.message})`);
+            return new Response('Rejected', { status: 422 });
+          }
+          console.error(`[wa-ingest] ${head.data.event} no se guardó: ${error instanceof Error ? error.message : 'error'}`);
+          return new Response('Try again', { status: 503 });
         }
-        return Response.json({ ok: true });
       },
     },
   },
