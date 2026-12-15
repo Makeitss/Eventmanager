@@ -55,7 +55,7 @@ Las claves se cifran con `SUPABASE_SERVICE_ROLE_KEY`: si esa clave cambia, hay q
 
 Para frenar a Respi en una sola línea, apaga su interruptor en **Líneas**. El equipo puede seguir enviando.
 
-Los borradores automáticos y el contador necesitan el puente versión 0.4.0 o posterior. El envío inmediato y la creación de líneas desde el CRM necesitan la 0.5.0.
+Los borradores automáticos y el contador necesitan el puente versión 0.4.0 o posterior. El envío inmediato y la creación de líneas desde el CRM necesitan la 0.5.0. Los clientes que WhatsApp identifica con un código oculto (@lid) solo reciben bien los mensajes desde la 0.5.1.
 
 ## 5. Encender el puente de WhatsApp
 
@@ -127,6 +127,7 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 | Una línea dice «El servidor del puente todavía no tiene esta línea» | Toca **Crear en el puente**. Si dice «versión anterior», actualiza el puente a la 0.5.0 |
 | Al eliminar una línea dice «versión anterior» | La sesión de WhatsApp sí se cerró, pero el puente no acepta `DELETE /lines/:id`: actualízalo para que también borre la línea |
 | El envío tarda unos segundos | El puente es anterior a 0.5.0 y simula «escribiendo…» en cada mensaje |
+| Un mensaje queda «No enviado» o dice «El puente no confirmó el envío», sobre todo a clientes nuevos | El puente es anterior a 0.5.1 y envía al número del cliente en vez de a su código oculto: actualízalo. Si sigue, revisa `sudo docker logs --tail 50 alvagara-bridge-1` |
 | Líneas dice «rechaza la clave» | `BRIDGE_API_KEY` no es igual en Lovable y en el servidor |
 | Los mensajes tardan unos 15 segundos en aparecer | Falta la última línea del paso 1 (tiempo real) o se cortó la conexión |
 | Un mensaje queda en «Enviando» | El puente no contestó. Se resuelve solo en unos minutos: «enviado» o «No enviado». No lo repitas antes |

@@ -19,6 +19,7 @@ export async function whatsappId(clientId: string) {
 const BRIDGE_REASON: Record<number, string> = {
   400: 'El puente no aceptó el mensaje.',
   401: 'La clave del puente no coincide. Avisa al administrador.',
+  403: 'La clave del puente no coincide. Avisa al administrador.',
   404: 'El puente no reconoce esta línea. Avisa al administrador.',
   409: 'La línea no está conectada a WhatsApp.',
   423: 'Hay demasiados mensajes en fila en esta línea. Intenta en un momento.',
@@ -80,7 +81,9 @@ export async function sendMessage(admin: Client, supabase: Client, userId: strin
     if (reason) { await finish('failed', -1, reason); return refuse(reason); }
     // Sin respuesta clara: queda "enviando" hasta que WhatsApp lo confirme o el puente demuestre que no salió.
     console.error(`[envío] Sin confirmación del puente: ${error instanceof Error ? error.message : 'error'}`);
-    return { ok: false, unknown: true, error: 'El puente no confirmó el envío. No lo repitas todavía: si salió, aparecerá como enviado.' };
+    const status = error instanceof BridgeError ? error.status : 0;
+    const why = status === 504 ? 'WhatsApp no respondió a tiempo.' : status === 502 || status === 503 ? 'El servidor del puente no está respondiendo.' : status >= 500 ? 'WhatsApp no aceptó el envío.' : 'El puente no confirmó el envío.';
+    return { ok: false, unknown: true, error: `${why} No lo repitas todavía: si salió, aparecerá como enviado; si no, en 2 minutos se marca «No enviado».` };
   }
   await finish('sent', 1, null);
   return { ok: true };
