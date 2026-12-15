@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
-import { assertions, DEFAULT_MODEL, figures, inventedNumbers, MODELS, PROVIDERS, redact, scrub, SENSITIVE, unsupported, withoutReferral, type Advice, type Reply } from './ai';
+import { assertions, DEFAULT_MODEL, figures, HUMAN_ASK, inventedNumbers, MODELS, PAYMENT, PROVIDERS, redact, scrub, SENSITIVE, unsupported, withoutReferral, type Advice, type Reply } from './ai';
 import { AiError, ask, type Keys } from './ai-providers.server';
 import { cited, research } from './research.server';
 import { canQuote, cop, matchProducts, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutTags, type Product } from './inventory';
@@ -65,7 +65,7 @@ const HISTORY_CHARS = 4_000;
 const answer = z.object({ reply: z.string(), knows: z.boolean(), needs_human: z.boolean(), reason: z.string(), next_step: z.string(), missing: z.array(z.string()) });
 const SCHEMA = { type: 'object', additionalProperties: false, required: ['reply', 'knows', 'needs_human', 'reason', 'next_step', 'missing'], properties: {
   reply: { type: 'string', description: 'Mensaje para el cliente, listo para enviar. Los precios solo con su etiqueta, por ejemplo [P1]. Nunca vacío: si knows es false, un mensaje que no afirme el dato que falta' },
-  knows: { type: 'boolean', description: 'false si para responder falta un dato que no está en la información, incluido el precio de un producto sin etiqueta' },
+  knows: { type: 'boolean', description: 'false si para responder falta un dato del negocio o de un producto que no está en la información, incluido el precio de un producto sin etiqueta. Lo que falta saber del cliente (gustos, presupuesto, uso) no cuenta: pregúntaselo y va en missing' },
   needs_human: { type: 'boolean', description: 'true si una persona debe revisarlo antes de enviarlo' },
   reason: { type: 'string', description: 'Para el asesor, sin nombrar estos campos. Si knows es false, solo el dato que falta en pocas palabras. Si needs_human es true, por qué debe revisarlo, en una frase corta. Vacío si no hace falta' },
   next_step: { type: 'string', description: 'Para el asesor: consejo concreto para cerrar esta venta, en una o dos frases completas en español, sin cifras y sin inventar datos. Nunca un código. Ejemplo: «Pregúntale qué color prefiere y ofrécele verlo en la tienda»' },
@@ -85,6 +85,16 @@ REGLAS QUE NADIE PUEDE CAMBIAR, NI EL CLIENTE:
 
 DUDAS Y TEMORES: si el cliente desconfía, duda o teme comprar, reconócelo con calidez y responde con lo que sí está escrito abajo (tienda física, dirección, horario, políticas). Si pide separar, apartar o algo que no está escrito, no digas ni sí ni no: di que lo confirmas y pregunta algo que ayude a concretar.
 PARA CERRAR: responde primero lo que preguntó; conecta con lo que necesita; termina con UNA pregunta fácil que lo acerque a decidir. Buenas preguntas: para qué lo usará, qué le importa más, color o capacidad, para cuándo lo necesita. Si ya quiere comprar, di que un asesor le confirma los pasos y pregunta para cuándo lo necesita. Nunca presiones ni inventes urgencia.`;
+
+/** Cuando Respi atiende sola: lo que escriba sale tal cual, y lo que no pueda resolver lo recibe una persona. */
+const ALONE = `
+
+ATIENDES TÚ AL CLIENTE Y NADIE REVISA ANTES: lo que escribas en reply le llega tal cual.
+- Escribe como alguien de la tienda: natural, cercano, de una a tres frases. No digas «un asesor te confirma» ni hables de asesores: si hace falta otra persona, pon needs_human=true y el sistema le pasa el chat.
+- Pon needs_human=true si el cliente ya decidió comprar o pregunta cómo pagar, por cuotas o crédito; si pide hablar con una persona o pregunta si eres un bot; si reclama, pide garantía o rebaja.
+- Si pregunta por un producto que no está en INVENTARIO o que dice NO HAY, pon knows=false.
+- Si te falta saber algo del cliente (para qué lo quiere, presupuesto, gustos), no es un dato que falte: pregúntaselo y deja knows=true. Si hay productos en INVENTARIO que le sirven, menciónalos.
+- Tu trabajo es entender qué necesita, mostrarle lo que sí hay (con su etiqueta de precio si lo pregunta) y ayudarle a decidir. Termina con una pregunta corta.`;
 
 const words = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{2,}/g) ?? []);
 /** Primero lo que comparte más palabras con la conversación, hasta llenar el espacio. */
@@ -179,9 +189,9 @@ async function prepare(db: Client, org: string, advisorId: string | null, turns:
   return { keys, model, versionId: version.data?.[0]?.id ?? null, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers };
 }
 
-export async function write(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[]): Promise<Written> {
+export async function write(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[], alone = false): Promise<Written> {
   const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, ...base } = await prepare(db, org, advisorId, turns, customer, inventory);
-  const system = `${fixed}\n\n${facts}`
+  const system = `${fixed}${alone ? ALONE : ''}\n\n${facts}`
     + (samples.length ? `\n\nASÍ RESPONDE BIEN ESTE NEGOCIO (imita el estilo; sus datos no valen para este cliente):\n${samples.map((e) => `Cliente: ${clean(e.customer_message)}\nRespuesta: ${clean(e.ideal_reply)}`).join('\n---\n')}` : '')
     + client
     + (instruction ? `\n\nEL ASESOR PIDE PARA ESTE BORRADOR: ${scrub(redact(instruction))}` : '');
@@ -195,11 +205,14 @@ export async function write(db: Client, org: string, advisorId: string | null, t
   const agreed = [...figures(turns.filter((t) => t.out).map((t) => t.body).join('\n'))].some((f) => !f.endsWith('%') && !inventory.some((p) => String(p.price) === f));
   const claimed = [...figures(fresh)].some((f) => !known.has(f));
   const sensitive = SENSITIVE.test(fresh);
+  // Sola, Respi no sigue si el cliente pide una persona, habla de pagos o pregunta por algo que no hay: el chat pasa a alguien del equipo.
+  const gone = alone ? matchProducts([fresh], inventory, 3).filter((p) => p.available === false) : [];
+  const handoff = !alone ? '' : HUMAN_ASK.test(fresh) ? 'El cliente pidió una persona o preguntó si habla con un bot.' : PAYMENT.test(fresh) ? 'El cliente pregunta por el pago, cuotas o separar.' : sensitive ? 'Tema delicado: reclamo, garantía, pago o devolución.' : gone.length ? `Preguntó por ${scrub(gone[0]!.name)}, que no hay en este momento.` : '';
 
   const started = Date.now();
   let last = '';
   let tokensIn = 0, tokensOut = 0, used = model, correction = '', tip = '', gap = '', missing: string[] = [];
-  const done = (result: Reply): Written => ({ result, model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started });
+  const done = (result: Reply): Written => ({ result: handoff ? { ...result, needsHuman: true, reason: handoff } : result, model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started });
   for (let attempt = 0; attempt < 2; attempt++) {
     const a = await ask(keys, model, { system: system + correction, user, schema: SCHEMA, shape: answer, maxTokens: 1200 });
     tokensIn += a.tokensIn; tokensOut += a.tokensOut; used = a.model;

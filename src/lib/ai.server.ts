@@ -4,10 +4,11 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { TYPE_LABEL } from './analysis/rules';
-import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice } from './ai';
+import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AloneSettings, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice } from './ai';
 import { AiError, testKey } from './ai-providers.server';
 import { advise, investigate, decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
 import { listProducts } from './inventory.server';
+import { readAlone, saveAlone as storeAlone } from './ai-alone.server';
 import { sendMessage } from './send.server';
 import type { SendResult } from './send';
 
@@ -56,12 +57,13 @@ const toBehaviour = (p: Profile): Behaviour => ({
 
 export async function loadTraining(s: Session): Promise<TrainingData> {
   const { org, admin } = await trainer(s);
-  const [people, profiles, knowledge, examples, settings] = await Promise.all([
+  const [people, profiles, knowledge, examples, settings, alone] = await Promise.all([
     s.admin.from('profiles').select('id,full_name,active').eq('org_id', org).order('full_name'),
     s.admin.from('ai_training_profiles').select('*').eq('org_id', org).order('created_at'),
     s.admin.from('ai_knowledge_items').select('id,profile_id,kind,title,content,enabled').eq('org_id', org).neq('kind', 'inventory').order('title').limit(500),
     s.admin.from('ai_examples').select('id,profile_id,customer_message,ideal_reply').eq('org_id', org).order('created_at').limit(300),
     s.admin.from('org_settings').select('global_auto_send_enabled').eq('org_id', org).single(),
+    readAlone(s.admin, org),
   ]);
   check(people.error ?? profiles.error ?? knowledge.error ?? examples.error ?? settings.error);
   const rows = profiles.data ?? [];
@@ -73,6 +75,7 @@ export async function loadTraining(s: Session): Promise<TrainingData> {
   const advisorOf = (profileId: string | null) => (profileId ? owner.get(profileId) ?? null : null);
   return {
     canSetKey: admin, serverKeys: { groq: !!process.env['GROQ_API_KEY'], nvidia: !!process.env['NVIDIA_API_KEY'] },
+    alone,
     auto: { enabled: settings.data!.global_auto_send_enabled && general?.auto_send_enabled === true, minutes: Math.max(1, Math.round((general?.countdown_seconds ?? 300) / 60)), businessOnly: general?.auto_send_business_hours_only === true },
     people: (people.data ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name })),
     profiles: rows.map((p, i) => ({ ...toBehaviour(p), id: p.id, advisorId: p.advisor_id, keys: { groq: !!keys[i]!.groq, nvidia: !!keys[i]!.nvidia } })),
@@ -128,6 +131,16 @@ export async function saveAuto(s: Session, auto: AutoSettings) {
   return null;
 }
 
+/** Enciende o apaga «Respi atiende solo». */
+export async function saveAlone(s: Session, input: AloneSettings) {
+  const { org, admin } = await trainer(s);
+  if (!admin) throw new AiError('Solo un administrador puede cambiar esto.');
+  await storeAlone(s, org, input);
+  // Al apagarlo, lo que ya contaba en los chats de Respi deja de salir solo.
+  if (!input.enabled && input.advisorId) check((await s.admin.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('org_id', org).eq('advisor_id', input.advisorId).eq('status', 'pending')).error);
+  return null;
+}
+
 export async function saveKnowledge(s: Session, input: KnowledgeInput) {
   const { org } = await trainer(s);
   const row = { kind: input.kind, title: input.title, content: input.content, enabled: input.enabled, updated_at: new Date().toISOString() };
@@ -154,7 +167,13 @@ export async function removeItem(s: Session, table: 'ai_knowledge_items' | 'ai_e
 /** Probador: no toca clientes ni guarda nada. */
 export async function tryReply(s: Session, advisorId: string | null, turns: Turn[]): Promise<Reply> {
   const { org } = await trainer(s);
-  return (await write(s.admin, org, advisorId, turns, null, '', await listProducts(s.admin, org))).result;
+  // En la cuenta de Respi se prueba como atiende sola: dice a quién pasaría el chat.
+  const alone = await readAlone(s.admin, org);
+  const solo = !!advisorId && alone.advisorId === advisorId;
+  const result = (await write(s.admin, org, advisorId, turns, null, '', await listProducts(s.admin, org), solo)).result;
+  if (!solo || !result.needsHuman) return result;
+  const to = alone.handoffTo ? await s.admin.from('profiles').select('full_name').eq('id', alone.handoffTo).maybeSingle() : null;
+  return { ...result, handoff: to?.data?.full_name ?? 'una persona del equipo' };
 }
 
 // ---------- Borradores ----------
@@ -181,21 +200,27 @@ async function readChat(db: Client, conversationId: string) {
   return { chat, rows, turns, advisor, customer };
 }
 
-/** Redacta y guarda el borrador de un chat. `countdown`: segundos para enviarse solo, o null si espera a una persona. */
-export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null }) {
+export interface Drafted { id: string; needsHuman: boolean; reason: string; blocked: boolean; doNotContact: boolean }
+/**
+ * Redacta y guarda el borrador de un chat. `countdown`: segundos para enviarse solo, o null si espera a una persona.
+ * `sendAt` (ms) manda sobre `countdown`. `alone`: Respi atiende el chat sin un asesor detrás.
+ * Devuelve null si no guardó nada (llegó otro mensaje u otra persona pidió el borrador).
+ */
+export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null; sendAt?: number; alone?: boolean }): Promise<Drafted | null> {
   const { chat, rows, turns, advisor, customer } = await readChat(db, conversationId);
   // Si lo último es una foto o un audio sin texto, Respi no puede saber qué dice.
   const unread = rows.slice(0, Math.max(0, rows.findIndex((x) => x.from_me) === -1 ? rows.length : rows.findIndex((x) => x.from_me)));
   const media = unread.find((x) => !x.body);
   const base = { org_id: chat.org_id, conversation_id: conversationId, line_id: chat.line_id, advisor_id: advisor, trigger_message_id: rows[0]!.id, countdown_seconds: o.countdown ?? 300 };
-  const blocked = async (reason: string, guidance: object = {}) => {
+  const blocked = async (reason: string, guidance: object = {}, doNotContact = false): Promise<Drafted> => {
     check((await db.from('ai_drafts').update({ status: 'stale', resolved_at: new Date().toISOString() }).eq('conversation_id', conversationId).in('status', ['pending', 'editing', 'blocked'])).error);
-    check((await db.from('ai_drafts').insert({ ...base, body: '', status: 'blocked', needs_human: true, block_reason: reason, guidance: { ...guidance }, scheduled_send_at: NEVER })).error);
-    return null;
+    const r = await db.from('ai_drafts').insert({ ...base, body: '', status: 'blocked', needs_human: true, block_reason: reason, guidance: { ...guidance }, scheduled_send_at: NEVER }).select('id').single();
+    check(r.error);
+    return { id: r.data!.id, needsHuman: true, reason, blocked: true, doNotContact };
   };
-  if (chat.contacts?.do_not_contact) { if (o.userId) throw new AiError('Este cliente pidió no ser contactado.'); return blocked('Este cliente pidió no ser contactado.'); }
+  if (chat.contacts?.do_not_contact) { if (o.userId) throw new AiError('Este cliente pidió no ser contactado.'); return blocked('Este cliente pidió no ser contactado.', {}, true); }
   if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`, { siguiente_mejor_accion: 'Ábrelo en el WhatsApp de la línea. Si me cuentas qué dice con «Pedir consejo», te ayudo a responderle.' });
-  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await listProducts(db, chat.org_id));
+  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await listProducts(db, chat.org_id), o.alone === true);
   if ((await latestMessage(db, conversationId)) !== rows[0]!.id) { if (o.userId) throw new AiError('Llegó un mensaje nuevo mientras se redactaba. Pide el borrador otra vez.'); return null; }
   const guidance = { siguiente_mejor_accion: result.nextStep, datos_que_faltan: result.missing };
   if (result.silent) return blocked(result.reason, guidance);
@@ -203,11 +228,11 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   if (o.userId) check((await db.from('ai_drafts').update({ status: 'discarded', block_reason: 'Reemplazado por otro borrador', resolved_by: o.userId, resolved_at: new Date().toISOString() }).eq('conversation_id', conversationId).in('status', ['pending', 'editing', 'blocked'])).error);
   const r = await db.from('ai_drafts').insert({
     ...base, body: result.reply, needs_human: result.needsHuman, block_reason: result.reason || null, guidance, model: w.model, prompt_version_id: w.versionId, tokens_in: w.tokensIn, tokens_out: w.tokensOut, latency_ms: w.latency,
-    scheduled_send_at: o.countdown === null || result.needsHuman ? NEVER : new Date(Date.now() + o.countdown * 1000).toISOString(),
-  });
+    scheduled_send_at: result.needsHuman ? NEVER : o.sendAt !== undefined ? new Date(o.sendAt).toISOString() : o.countdown === null ? NEVER : new Date(Date.now() + o.countdown * 1000).toISOString(),
+  }).select('id').single();
   if (r.error?.code === '23505') { if (o.userId) throw new AiError('Otra persona acaba de pedir un borrador para este chat.'); return null; }
   check(r.error);
-  return null;
+  return { id: r.data!.id, needsHuman: result.needsHuman, reason: result.reason, blocked: false, doNotContact: false };
 }
 
 async function visibleChat(s: Session, conversationId: string) {
@@ -218,7 +243,8 @@ async function visibleChat(s: Session, conversationId: string) {
 }
 export async function suggest(s: Session, conversationId: string, instruction: string) {
   await visibleChat(s, conversationId);
-  return draftFor(s.admin, conversationId, { userId: s.userId, instruction, countdown: null });
+  await draftFor(s.admin, conversationId, { userId: s.userId, instruction, countdown: null });
+  return null;
 }
 /** Consejo para el asesor sobre este chat. No guarda ni envía nada. */
 export async function advice(s: Session, conversationId: string, question: string, before: Advice[], web = false) {

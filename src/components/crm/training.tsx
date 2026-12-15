@@ -6,8 +6,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
-import { autoInput, behaviour, emptyBehaviour, exampleInput, keyInput, KINDS, knowledgeInput, MODELS, PROVIDERS, starter, type Behaviour, type KnowledgeInput, type Provider, type Reply, type TrainingData } from '@/lib/ai';
-import { getTraining, removeExample, removeKnowledge, saveAiKey, saveAutoSend, saveExample, saveKnowledge, saveTraining, testTraining } from '@/lib/ai.functions';
+import { aloneInput, autoInput, behaviour, emptyBehaviour, exampleInput, keyInput, KINDS, knowledgeInput, MODELS, PROVIDERS, starter, type AloneSettings, type Behaviour, type KnowledgeInput, type Provider, type Reply, type TrainingData } from '@/lib/ai';
+import { getTraining, removeExample, removeKnowledge, saveAiKey, saveAloneMode, saveAutoSend, saveExample, saveKnowledge, saveTraining, testTraining } from '@/lib/ai.functions';
 import type { Result } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
 import { shortDate } from '@/lib/crm/commerce';
@@ -31,8 +31,8 @@ export function Training() {
   return <main className="standard-page"><div className="page-heading"><div><h1>Entrenamiento IA</h1><p>Enséñale a Respi cómo responde tu equipo. Respi propone; una persona revisa y envía.</p></div></div>
     {error ? <p role="alert">{error.message}</p> : !data ? <div className="empty-state"><Respi mood="loading"/>Cargando…</div> : <>
       <div className="training-tabs" role="tablist" aria-label="Entrenamiento de"><Button role="tab" aria-selected={stock} size="sm" variant={stock ? 'secondary' : 'ghost'} onClick={() => setStock(true)}>Inventario</Button>{[{ id: null, name: 'General' }, ...data.people].map((p) => <Button key={p.id ?? 'general'} role="tab" aria-selected={!stock && who === p.id} size="sm" variant={!stock && who === p.id ? 'secondary' : 'ghost'} onClick={() => { setStock(false); setWho(p.id); }}>{p.name}</Button>)}</div>
-      {stock ? <InventoryAdmin/> : <><p className="training-help">{who === null ? 'Lo general lo usan todos los asesores: datos del negocio y políticas.' : 'Solo lo que distingue a esta persona, como su tono. Lo general también se le aplica.'}</p>
-      <div className="training-grid" key={who ?? 'general'}><div><Connection data={data} who={who} save={save}/>{who === null && <AutoSend data={data} save={save}/>}<BehaviourForm data={data} who={who} save={save}/><KnowledgeList data={data} who={who} save={save}/><ExampleList data={data} who={who} save={save}/></div><Playground who={who}/></div></>}
+      {stock ? <InventoryAdmin/> : <><p className="training-help">{who === null ? 'Lo general lo usan todos los asesores: datos del negocio y políticas.' : who === data.alone.advisorId ? 'Esta es la cuenta de Respi: aquí va cómo atiende cuando está sola. Lo general también se le aplica. El probador muestra cuándo pasaría el chat.' : 'Solo lo que distingue a esta persona, como su tono. Lo general también se le aplica.'}</p>
+      <div className="training-grid" key={who ?? 'general'}><div><Connection data={data} who={who} save={save}/>{who === null && <><AutoSend data={data} save={save}/><AloneMode data={data} save={save}/></>}<BehaviourForm data={data} who={who} save={save}/><KnowledgeList data={data} who={who} save={save}/><ExampleList data={data} who={who} save={save}/></div><Playground who={who} handoffMessage={data.alone.message}/></div></>}
     </>}</main>;
 }
 const Section = ({ title, hint, action, children }: { title: string; hint: string; action?: ReactNode; children?: ReactNode }) => <section className="training-card"><header><div><h2>{title}</h2><p>{hint}</p></div>{action}</header>{children}</section>;
@@ -69,6 +69,28 @@ function AutoSend({ data, save }: Omit<Part, 'who'>) {
     <div className="auto-row"><label>Esperar <input type="number" min={1} max={60} disabled={!data.canSetKey} value={form.minutes || ''} onChange={(e) => setForm({ ...form, minutes: Number(e.target.value) })}/> minutos</label><label className="check-row"><input type="checkbox" disabled={!data.canSetKey} checked={form.businessOnly} onChange={(e) => setForm({ ...form, businessOnly: e.target.checked })}/>Solo en horario laboral</label>{dirty && <Button size="sm" disabled={busy} onClick={() => void submit({ ...form, enabled: data.auto.enabled })}>Guardar</Button>}</div>
     <p className="training-help">Nunca se envía solo si Respi no sabe la respuesta, si el cliente habla de reclamos, garantías o pagos, si propone un precio, o después de 3 respuestas automáticas seguidas.</p>
     <Dialog open={asking} onOpenChange={setAsking}><DialogContent><DialogHeader><DialogTitle>Encender el envío automático</DialogTitle><DialogDescription>Si nadie responde en {form.minutes} {form.minutes === 1 ? 'minuto' : 'minutos'}, Respi enviará su borrador al cliente sin que una persona lo lea. Vale para todas las líneas con envíos activos.</DialogDescription></DialogHeader><DialogFooter className="gap-2"><Button variant="outline" onClick={() => setAsking(false)}>Cancelar</Button><Button onClick={() => { setAsking(false); void submit({ ...form, enabled: true }); }}>Encender</Button></DialogFooter></DialogContent></Dialog>
+  </Section>;
+}
+
+function AloneMode({ data, save }: Omit<Part, 'who'>) {
+  const request = useServerFn(saveAloneMode); const [form, setForm] = useState<AloneSettings>(data.alone); const [busy, setBusy] = useState(false); const [asking, setAsking] = useState(false);
+  const name = (id: string | null) => data.people.find((p) => p.id === id)?.name ?? '';
+  const dirty = JSON.stringify(form) !== JSON.stringify(data.alone); const edit = !data.canSetKey || busy;
+  async function submit(next: AloneSettings) {
+    const parsed = aloneInput.safeParse(next); if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
+    setBusy(true); if (await save(request({ data: parsed.data }), parsed.data.enabled ? `Respi atiende sola los chats de ${name(parsed.data.advisorId)}` : 'Guardado. Respi no atiende sola.')) setForm(parsed.data); setBusy(false);
+  }
+  const person = (value: string | null, set: (id: string | null) => void, label: string) => <label>{label}<select disabled={edit} value={value ?? ''} onChange={(e) => set(e.target.value || null)}><option value="">Elige una persona…</option>{data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>;
+  return <Section title="Respi atiende sola" hint="En los chats de la cuenta que elijas, Respi responde sin esperar a nadie. Lo que no puede resolver se lo pasa a otra persona." action={<label className="training-switch"><Switch checked={data.alone.enabled} disabled={edit} aria-label="Respi atiende sola" onCheckedChange={(on) => (on ? setAsking(true) : void submit({ ...form, enabled: false }))}/>{data.alone.enabled ? 'Encendido' : 'Apagado'}</label>}>
+    <div className="member-form">
+      {person(form.advisorId, (advisorId) => setForm({ ...form, advisorId }), 'Cuenta de Respi')}
+      {person(form.handoffTo, (handoffTo) => setForm({ ...form, handoffTo }), 'Le pasa los chats a')}
+      <div className="auto-row"><label>Responde entre <input type="number" min={15} max={600} disabled={edit} value={form.minSeconds || ''} onChange={(e) => setForm({ ...form, minSeconds: Number(e.target.value) })}/> y <input type="number" min={15} max={900} disabled={edit} value={form.maxSeconds || ''} onChange={(e) => setForm({ ...form, maxSeconds: Number(e.target.value) })}/> segundos</label></div>
+      <label className="training-field"><span>Mensaje al pasar el chat<em>{form.message.length} / 300</em></span><textarea rows={2} maxLength={300} disabled={edit} placeholder="Si lo dejas vacío, no le escribe nada al cliente" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}/></label>
+      {dirty && <div className="training-save"><Button disabled={busy} onClick={() => void submit({ ...form, enabled: data.alone.enabled })}>Guardar</Button></div>}
+    </div>
+    <p className="training-help">Pasa el chat cuando el cliente pregunta por un equipo que no está en el inventario o que no hay, habla de pagos, cuotas o separar, pide una persona o pregunta si es un bot, reclama, o cuando Respi no tiene el dato. Quien lo recibe ve la línea de Respi, el borrador y una nota con el motivo. Si una persona toma el chat, Respi vuelve a ser su copiloto.</p>
+    <Dialog open={asking} onOpenChange={setAsking}><DialogContent><DialogHeader><DialogTitle>Respi atenderá sola</DialogTitle><DialogDescription>Respi les escribirá a los clientes de {name(form.advisorId) || 'la cuenta elegida'} sin que una persona lea antes, entre {form.minSeconds} y {form.maxSeconds} segundos después de cada mensaje. Lo que no pueda resolver lo recibirá {name(form.handoffTo) || 'la persona elegida'}.</DialogDescription></DialogHeader><DialogFooter className="gap-2"><Button variant="outline" onClick={() => setAsking(false)}>Cancelar</Button><Button onClick={() => { setAsking(false); void submit({ ...form, enabled: true }); }}>Encender</Button></DialogFooter></DialogContent></Dialog>
   </Section>;
 }
 
@@ -134,15 +156,15 @@ function ExampleList({ data, who, save }: Part) {
     <Dialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }}><DialogContent><DialogHeader><DialogTitle>Ejemplo de respuesta</DialogTitle><DialogDescription>No incluyas nombres ni datos reales de clientes.</DialogDescription></DialogHeader><form className="member-form" onSubmit={(e) => void submit(e)}><label className="training-field">El cliente escribe<textarea required rows={2} maxLength={1000} value={customer} onChange={(e) => setCustomer(e.target.value)}/></label><label className="training-field">La respuesta ideal<textarea required rows={4} maxLength={1500} value={reply} onChange={(e) => setReply(e.target.value)}/></label><DialogFooter className="gap-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>Cancelar</Button><Button type="submit">Guardar</Button></DialogFooter></form></DialogContent></Dialog></Section>;
 }
 
-function Playground({ who }: { who: string | null }) {
+function Playground({ who, handoffMessage }: { who: string | null; handoffMessage: string }) {
   const request = useServerFn(testTraining); const [turns, setTurns] = useState<{ out: boolean; body: string; info?: Reply }[]>([]); const [text, setText] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   async function submit(e: FormEvent) {
     e.preventDefault(); const body = text.trim(); if (!body || busy) return;
     const next = [...turns, { out: false, body }]; setTurns(next); setText(''); setError(''); setBusy(true);
     const r = await request({ data: { advisorId: who, messages: next.filter((t) => !t.info?.silent).slice(-30).map((t) => ({ out: t.out, body: t.body.slice(0, 1500) })) } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor.' }));
-    setBusy(false); if (r.ok) setTurns([...next, { out: true, body: r.data.silent ? 'Respi no contestaría' : r.data.reply, info: r.data }]); else { setError(r.error); setTurns(turns); setText(body); }
+    setBusy(false); if (r.ok) setTurns([...next, { out: true, body: r.data.handoff ? handoffMessage || '(No le escribe nada al cliente)' : r.data.silent ? 'Respi no contestaría' : r.data.reply, info: r.data }]); else { setError(r.error); setTurns(turns); setText(body); }
   }
   return <section className="training-card playground"><header><div><h2>Probador</h2><p>Escribe como si fueras el cliente. Usa lo que ya guardaste y no envía nada.</p></div>{turns.length > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setTurns([]); setError(''); }}>Reiniciar</Button>}</header>
-    <div className="playground-chat">{!turns.length && <div className="empty-state"><Respi/>¡Ponme a prueba!</div>}{turns.map((t, i) => <div key={i} className={`message-bubble ${t.out ? 'outgoing' : 'incoming'}`}><p>{t.body}</p>{t.info && <small>{t.info.needsHuman && <><CircleAlert size={12}/> {t.info.silent ? '' : 'Pediría revisión: '}{t.info.reason}<br/></>}{t.info.nextStep && <>Consejo para el asesor: {t.info.nextStep}<br/></>}{t.info.sources.length ? `Datos relacionados: ${t.info.sources.join(', ')}` : 'Sin datos relacionados'}</small>}</div>)}{busy && <p>Respi está escribiendo…</p>}{error && <div role="alert" className="form-error">{error}</div>}</div>
+    <div className="playground-chat">{!turns.length && <div className="empty-state"><Respi/>¡Ponme a prueba!</div>}{turns.map((t, i) => <div key={i} className={`message-bubble ${t.out ? 'outgoing' : 'incoming'}`}><p>{t.body}</p>{t.info && <small>{t.info.needsHuman && <><CircleAlert size={12}/> {t.info.handoff ? `Pasaría el chat a ${t.info.handoff}: ` : t.info.silent ? '' : 'Pediría revisión: '}{t.info.reason}<br/></>}{t.info.handoff && <>Borrador que recibe {t.info.handoff}: {t.info.reply}<br/></>}{t.info.nextStep && <>Consejo para el asesor: {t.info.nextStep}<br/></>}{t.info.sources.length ? `Datos relacionados: ${t.info.sources.join(', ')}` : 'Sin datos relacionados'}</small>}</div>)}{busy && <p>Respi está escribiendo…</p>}{error && <div role="alert" className="form-error">{error}</div>}</div>
     <form className="key-form" onSubmit={(e) => void submit(e)}><input aria-label="Mensaje del cliente de prueba" maxLength={1500} placeholder="Busco un celular para fotos" value={text} onChange={(e) => setText(e.target.value)}/><Button type="submit" size="icon" title="Enviar prueba" disabled={busy || !text.trim()}><Send size={15}/></Button></form></section>;
 }

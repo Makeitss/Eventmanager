@@ -98,6 +98,14 @@ El puente tiene su propio tope, `MAX_SENDS_PER_HOUR` (40 si no lo cambias). Siem
 
 La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada línea real desde **Líneas → Agregar línea** y vincula una línea a la vez; no hace falta tocar el servidor. Cada tarjeta muestra su «Código en el puente» y avisa si el servidor no la tiene.
 
+### Respi atiende sola (opcional)
+
+1. En **Equipo**, crea la cuenta de Respi y asígnale su línea. En **Líneas**, crea y vincula esa línea con los envíos activados.
+2. En **Entrenamiento IA → General**, abre «Respi atiende sola», elige la cuenta de Respi y a quién le pasa los chats (Daniel), y enciéndelo. Esa persona queda como miembro de la línea de Respi para poder escribir en ella.
+3. Copia los textos de [ENTRENAMIENTO_RESPI.md](ENTRENAMIENTO_RESPI.md) y pruébalos en el probador de la pestaña de Respi.
+4. Sube el límite de envíos por hora: en **Líneas**, el «Máximo por hora» de la línea de Respi, y en el servidor del puente `MAX_SENDS_PER_HOUR` (viene en 40). Cada respuesta y cada aviso de traspaso cuentan.
+5. Respi atiende sola solo mientras el puente está en línea: el pulso del puente es su reloj.
+
 ## 8. Ajustes del día a día
 
 1. En **Configuración**, pon el horario real (viene de lunes a viernes, de 9 a. m. a 6 p. m.). Los tiempos de espera, los avisos y el contador «solo en horario laboral» dependen de él.

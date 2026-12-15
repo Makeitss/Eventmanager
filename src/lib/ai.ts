@@ -50,18 +50,35 @@ export const draftIdInput = z.object({ draftId: id });
 export const chatAiInput = z.object({ conversationId: id, on: z.boolean() });
 export const autoInput = z.object({ enabled: z.boolean(), minutes: z.number().int().min(1).max(60), businessOnly: z.boolean() });
 export type AutoSettings = z.infer<typeof autoInput>;
+/**
+ * «Respi atiende solo»: en los chats de una persona del equipo (la cuenta de Respi) responde sin esperar a nadie,
+ * con una demora al azar, y le pasa a otra persona lo que no puede resolver. Vive en org_settings.ai.alone.
+ */
+export const aloneInput = z.object({
+  enabled: z.boolean(), advisorId: id.nullable(), handoffTo: id.nullable(),
+  minSeconds: z.number().int().min(15, 'La demora mínima es de 15 segundos').max(600), maxSeconds: z.number().int().min(15).max(900, 'La demora máxima es de 15 minutos'),
+  message: z.string().trim().max(300, 'El mensaje puede tener hasta 300 caracteres'),
+}).refine((a) => a.maxSeconds >= a.minSeconds, 'La demora máxima debe ser mayor que la mínima')
+  .refine((a) => !a.enabled || (!!a.advisorId && !!a.handoffTo && a.advisorId !== a.handoffTo), 'Elige la cuenta de Respi y a otra persona para pasarle los chats');
+export type AloneSettings = z.infer<typeof aloneInput>;
+export const ALONE_DEFAULT: AloneSettings = { enabled: false, advisorId: null, handoffTo: null, minSeconds: 30, maxSeconds: 90, message: 'Dame un momentico y ya te confirmo 🙌' };
+/** El cliente pide a una persona o pregunta si habla con una máquina: no se le responde como si nada. */
+export const HUMAN_ASK = /\b(?:(?:eres|es|sos|habl(?:o|ando) con|me responde|me contesta) (?:un |una |el |la )?(?:bot|robot|chatbot|m[aá]quina|ia\b|inteligencia artificial|contestadora|programa)|chatbot|respuesta autom[aá]tica|persona real|eres (?:real|humano|humana|una persona)|hablar con (?:alguien|una persona|un humano|un asesor|un vendedor|el due[ñn]o|el encargado)|me atiende (?:una persona|alguien|un humano))/i;
+/** Cómo pagar, cuotas o crédito: lo confirma una persona. */
+export const PAYMENT = /\b(?:c[oó]mo (?:te |les |le )?(?:pago|pagar|cancelo)|medios? de pago|formas? de pago|m[eé]todos? de pago|nequi|daviplata|bancolombia|transfer|consigna|cuenta (?:de ahorros|bancaria)|tarjeta|dat[aá]fono|contra ?entrega|pago (?:en|al|por)|a cuotas|en cuotas|cr[eé]dito|financ|addi|sistecr[eé]dito|separ(?:ar|o|alo)|apart(?:ar|o|alo)|abono|anticipo|link de pago)/i;
 export const discardInput = z.object({ draftId: id, reason: text(300).default('') });
 
 export type KnowledgeInput = z.infer<typeof knowledgeInput>;
 export type ExampleInput = z.infer<typeof exampleInput>;
 /** Siempre trae un texto. Si falta un dato, `needsHuman` es true y `reason` dice qué confirmar: nunca sale solo. */
-export interface Reply { reply: string; silent: boolean; needsHuman: boolean; reason: string; nextStep: string; missing: string[]; sources: string[] }
+export interface Reply { reply: string; silent: boolean; needsHuman: boolean; reason: string; nextStep: string; missing: string[]; sources: string[]; /** Solo en el probador de la cuenta de Respi: a quién pasaría el chat. */ handoff?: string }
 export interface TrainingProfile extends Behaviour { id: string; advisorId: string | null; keys: Record<Provider, boolean> }
 export interface TrainingData {
   canSetKey: boolean;
   /** Claves puestas en los secretos del servidor: sirven para todos. */
   serverKeys: Record<Provider, boolean>;
   auto: AutoSettings;
+  alone: AloneSettings;
   people: { id: string; name: string }[];
   profiles: TrainingProfile[];
   knowledge: { id: string; advisorId: string | null; kind: KnowledgeInput['kind']; title: string; content: string; enabled: boolean }[];

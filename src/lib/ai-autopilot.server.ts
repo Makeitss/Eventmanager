@@ -5,6 +5,7 @@ import { pausedLines } from './admin.server';
 import { figures } from './ai';
 import { AiError } from './ai-providers.server';
 import { findProfile } from './ai-writer.server';
+import { handOff, loadAlone, pendingOf, planHandOff, sendTime } from './ai-alone.server';
 import { inBusinessHours } from './analysis/rules';
 import { loadConfig, type IngestLine } from './ingest.server';
 import { canQuote } from './inventory';
@@ -16,31 +17,43 @@ const SETTLE = 5; // Segundos de espera por si el cliente sigue escribiendo.
 const RECENT = 30 * 60; // Los chats viejos no reciben borradores al encender la IA.
 const LATE = 15 * 60_000; // Un envío que se atrasó tanto ya no sale solo.
 const MAX_IN_A_ROW = 3; // Después de esto debe entrar una persona: Respi no es un chat automático.
+const MAX_ALONE = 30; // Sola, Respi conversa; tantas respuestas seguidas sin una persona suelen ser otro bot o un error.
+type Alone = NonNullable<Awaited<ReturnType<typeof loadAlone>>>;
 function check(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
 export async function tick(db: Client, line: IngestLine, now = Date.now()): Promise<{ more: boolean }> {
   if ((await pausedLines(db, line.org_id)).includes(line.id)) return { more: false }; // Respi en pausa en esta línea.
-  const [settings, general] = await Promise.all([
+  const [settings, general, alone, owner] = await Promise.all([
     db.from('org_settings').select('global_auto_send_enabled,global_send_kill_switch').eq('org_id', line.org_id).maybeSingle(),
     findProfile(db, line.org_id, null),
+    loadAlone(db, line.org_id),
+    db.from('whatsapp_lines').select('advisor_id').eq('id', line.id).single(),
   ]);
-  check(settings.error);
-  const auto = settings.data?.global_auto_send_enabled === true && !settings.data.global_send_kill_switch && general?.auto_send_enabled === true && general.enabled !== false;
-  if (auto) await sendDue(db, line, now);
+  check(settings.error ?? owner.error);
+  const usable = !settings.data?.global_send_kill_switch && general?.enabled !== false;
+  const auto = usable && settings.data?.global_auto_send_enabled === true && general?.auto_send_enabled === true;
+  // «Respi atiende solo» no depende del contador general: vale para los chats de la cuenta de Respi.
+  const solo = usable ? alone : null;
+  const ctx: Ctx = { line, lineAdvisor: owner.data!.advisor_id, auto, solo };
+  if (auto || solo) await sendDue(db, ctx, now);
   if (general?.enabled === false) return { more: false };
-  return draftWaiting(db, line, auto ? general!.countdown_seconds : null, general?.auto_send_business_hours_only === true, now);
+  return draftWaiting(db, ctx, auto ? general!.countdown_seconds : null, general?.auto_send_business_hours_only === true, now);
 }
+interface Ctx { line: IngestLine; lineAdvisor: string | null; auto: boolean; solo: Alone | null }
+/** El chat es de la cuenta de Respi: lo atiende sola. Si alguien se lo asignó a otra persona, vuelve a ser copiloto. */
+const isAlone = (ctx: Ctx, assignedTo: string | null): ctx is Ctx & { solo: Alone } => !!ctx.solo && (assignedTo ?? ctx.lineAdvisor) === ctx.solo.advisorId;
 
 /** Envía lo que venció. Se vuelve a comprobar todo: entre el borrador y el envío pueden pasar varios minutos. */
-async function sendDue(db: Client, line: IngestLine, now: number) {
-  const due = await db.from('ai_drafts').select('id,conversation_id,body,trigger_message_id,prompt_version_id,scheduled_send_at,needs_human').eq('line_id', line.id).eq('status', 'pending').lte('scheduled_send_at', new Date(now).toISOString()).order('scheduled_send_at').limit(5);
+async function sendDue(db: Client, ctx: Ctx, now: number) {
+  const { line } = ctx;
+  const due = await db.from('ai_drafts').select('id,conversation_id,body,trigger_message_id,prompt_version_id,scheduled_send_at,needs_human,guidance').eq('line_id', line.id).eq('status', 'pending').lte('scheduled_send_at', new Date(now).toISOString()).order('scheduled_send_at').limit(5);
   check(due.error);
   for (const draft of due.data ?? []) {
     const hold = async () => check((await db.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('id', draft.id).eq('status', 'pending')).error);
     const [chat, recent, line_] = await Promise.all([
-      db.from('conversations').select('ai_mode').eq('id', draft.conversation_id).single(),
+      db.from('conversations').select('id,org_id,line_id,contact_id,assigned_to,ai_mode').eq('id', draft.conversation_id).single(),
       db.from('messages').select('from_me,source').eq('conversation_id', draft.conversation_id).order('t', { ascending: false }).limit(40),
       db.from('whatsapp_lines').select('status,send_enabled').eq('id', line.id).single(),
     ]);
@@ -49,10 +62,17 @@ async function sendDue(db: Client, line: IngestLine, now: number) {
     const mine = (recent.data ?? []).filter((m) => m.from_me);
     const streak = mine.findIndex((m) => m.source !== 'ai_auto_sent');
     const late = now - Date.parse(draft.scheduled_send_at) > LATE;
-    if (draft.needs_human || chat.data!.ai_mode === 'off' || late || (streak === -1 ? mine.length : streak) >= MAX_IN_A_ROW) { await hold(); continue; }
+    const alone = isAlone(ctx, chat.data!.assigned_to);
+    if (!alone && !ctx.auto) { await hold(); continue; }
+    // Sola, lo que no puede salir no espera a nadie: pasa a la persona elegida.
+    const handing = pendingOf(draft.guidance);
+    const stop = async (reason: string) => { await hold(); if (alone) await handOff(db, chat.data!, ctx.solo!, { ...(handing ?? { borrador: draft.body }), motivo: handing ? handing.motivo : reason }); };
+    if (draft.needs_human || chat.data!.ai_mode === 'off') { await hold(); continue; }
+    if (late) { await stop('La respuesta se atrasó más de 15 minutos.'); continue; }
+    if ((streak === -1 ? mine.length : streak) >= (alone ? MAX_ALONE : MAX_IN_A_ROW)) { await stop(`Ya respondió ${MAX_ALONE} veces seguidas sin una persona.`); continue; }
     // El precio pudo cambiar en el inventario mientras corría el contador.
     const said = [...figures(draft.body)];
-    if (said.length) { const prices = new Set((await listProducts(db, line.org_id)).filter(canQuote).map((p) => String(p.price))); if (said.some((f) => !prices.has(f))) { await hold(); continue; } }
+    if (said.length) { const prices = new Set((await listProducts(db, line.org_id)).filter(canQuote).map((p) => String(p.price))); if (said.some((f) => !prices.has(f))) { await stop('El precio cambió en el inventario.'); continue; } }
     if (line_.data!.status !== 'online' || !line_.data!.send_enabled) continue; // Se intenta en el próximo pulso.
     // El contador pudo alargarse porque alguien empezó a escribir: se toma solo si sigue vencido.
     const claim = await db.from('ai_drafts').update({ status: 'auto_sent', final_body: draft.body, resolved_at: new Date(now).toISOString() }).eq('id', draft.id).eq('status', 'pending').lte('scheduled_send_at', new Date(now).toISOString()).select('id');
@@ -60,23 +80,32 @@ async function sendDue(db: Client, line: IngestLine, now: number) {
     if (!claim.data?.length) continue;
     const r = await deliver(db, db, null, draft, draft.body, 'auto_sent');
     if (!r.ok) console.error(`[ia] El envío automático no salió: ${'unknown' in r && r.unknown ? 'sin confirmación' : 'rechazado'}`);
+    // Era el aviso de traspaso: ahora el chat pasa a la persona elegida, salga o no el aviso.
+    if (handing && alone && (r.ok || ('unknown' in r && r.unknown))) await handOff(db, chat.data!, ctx.solo!, handing);
+    else if (handing && alone) await stop(handing.motivo);
   }
 }
 
-async function draftWaiting(db: Client, line: IngestLine, countdown: number | null, businessOnly: boolean, now: number) {
+async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, businessOnly: boolean, now: number) {
+  const { line } = ctx;
   const iso = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString();
-  const chats = await db.from('conversations').select('id').eq('line_id', line.id).eq('waiting', true).eq('last_from_me', false).neq('ai_mode', 'off').gte('last_t', iso(RECENT)).lte('last_t', iso(SETTLE)).order('last_t').limit(20);
+  const chats = await db.from('conversations').select('id,org_id,line_id,contact_id,assigned_to,last_t').eq('line_id', line.id).is('hidden_at', null).eq('waiting', true).eq('last_from_me', false).neq('ai_mode', 'off').gte('last_t', iso(RECENT)).lte('last_t', iso(SETTLE)).order('last_t').limit(20);
   check(chats.error);
   const wait = countdown !== null && businessOnly && !inBusinessHours(Math.floor(now / 1000), await loadConfig(db, line.org_id)) ? null : countdown;
   let written = false;
-  for (const { id } of chats.data ?? []) {
+  for (const chat of chats.data ?? []) {
+    const { id } = chat;
     const latest = await latestMessage(db, id);
     const seen = latest ? await db.from('ai_drafts').select('id').eq('conversation_id', id).eq('trigger_message_id', latest).limit(1) : null;
     check(seen?.error ?? null);
     if (!latest || seen!.data?.length) continue;
     if (written) return { more: true }; // Uno por pulso: el puente pide el siguiente enseguida.
     try {
-      await draftFor(db, id, { userId: null, instruction: '', countdown: wait });
+      if (isAlone(ctx, chat.assigned_to)) {
+        const at = sendTime(ctx.solo, Date.parse(chat.last_t!), Date.now());
+        const d = await draftFor(db, id, { userId: null, instruction: '', countdown: null, sendAt: at, alone: true });
+        if (d && d.needsHuman && !d.doNotContact) await planHandOff(db, chat, ctx.solo, d.id, d.reason || 'Hace falta una persona.', at);
+      } else await draftFor(db, id, { userId: null, instruction: '', countdown: wait });
       written = true;
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
