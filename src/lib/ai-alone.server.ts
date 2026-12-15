@@ -38,9 +38,13 @@ export async function saveAlone(s: Session, org: string, input: AloneSettings) {
   check((await s.admin.from('org_settings').update({ ai: { ...object(r.data!.ai), alone: { ...input } } }).eq('org_id', org)).error);
   if (input.enabled) {
     // Quien recibe los chats tiene que ver las líneas de Respi para poder escribir en ellas.
-    const lines = await s.admin.from('whatsapp_lines').select('id').eq('org_id', org).eq('advisor_id', input.advisorId!).is('deleted_at', null);
-    check(lines.error);
-    if (lines.data?.length) check((await s.admin.from('line_members').upsert(lines.data.map((l) => ({ line_id: l.id, user_id: input.handoffTo! })), { onConflict: 'line_id,user_id' })).error);
+    const [owned, member] = await Promise.all([
+      s.admin.from('whatsapp_lines').select('id').eq('org_id', org).eq('advisor_id', input.advisorId!).is('deleted_at', null),
+      s.admin.from('line_members').select('line_id').eq('user_id', input.advisorId!),
+    ]);
+    check(owned.error ?? member.error);
+    const lines = { data: [...new Set([...(owned.data ?? []).map((l) => l.id), ...(member.data ?? []).map((m) => m.line_id)])].map((id) => ({ id })) };
+    if (lines.data.length) check((await s.admin.from('line_members').upsert(lines.data.map((l) => ({ line_id: l.id, user_id: input.handoffTo! })), { onConflict: 'line_id,user_id' })).error);
   }
   const a = await s.admin.from('audit_log').insert({ org_id: org, user_id: s.userId, action: input.enabled ? 'ai_alone_on' : 'ai_alone_off', entity: 'ai', entity_id: org, meta: { advisor: input.advisorId, handoff: input.handoffTo, min: input.minSeconds, max: input.maxSeconds } });
   if (a.error) console.error(`[ia] No se registró la auditoría: ${a.error.message}`);

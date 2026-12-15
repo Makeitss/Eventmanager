@@ -29,21 +29,24 @@ export async function tick(db: Client, line: IngestLine, now = Date.now()): Prom
     db.from('org_settings').select('global_auto_send_enabled,global_send_kill_switch').eq('org_id', line.org_id).maybeSingle(),
     findProfile(db, line.org_id, null),
     loadAlone(db, line.org_id),
-    db.from('whatsapp_lines').select('advisor_id').eq('id', line.id).single(),
+    db.from('whatsapp_lines').select('advisor_id,line_members(user_id)').eq('id', line.id).single(),
   ]);
   check(settings.error ?? owner.error);
   const usable = !settings.data?.global_send_kill_switch && general?.enabled !== false;
   const auto = usable && settings.data?.global_auto_send_enabled === true && general?.auto_send_enabled === true;
   // «Respi atiende solo» no depende del contador general: vale para los chats de la cuenta de Respi.
   const solo = usable ? alone : null;
-  const ctx: Ctx = { line, lineAdvisor: owner.data!.advisor_id, auto, solo };
+  // Es línea de Respi si Respi es su dueña o su miembro (así aparece en Equipo).
+  const respiLine = !!solo && (owner.data!.advisor_id === solo.advisorId || (owner.data!.line_members ?? []).some((m) => m.user_id === solo.advisorId));
+  const ctx: Ctx = { line, lineAdvisor: owner.data!.advisor_id, respiLine, auto, solo };
   if (auto || solo) await sendDue(db, ctx, now);
   if (general?.enabled === false) return { more: false };
   return draftWaiting(db, ctx, auto ? general!.countdown_seconds : null, general?.auto_send_business_hours_only === true, now);
 }
-interface Ctx { line: IngestLine; lineAdvisor: string | null; auto: boolean; solo: Alone | null }
+export interface Ctx { line: IngestLine; lineAdvisor: string | null; respiLine: boolean; auto: boolean; solo: Alone | null }
 /** El chat es de la cuenta de Respi: lo atiende sola. Si alguien se lo asignó a otra persona, vuelve a ser copiloto. */
-const isAlone = (ctx: Ctx, assignedTo: string | null): ctx is Ctx & { solo: Alone } => !!ctx.solo && (assignedTo ?? ctx.lineAdvisor) === ctx.solo.advisorId;
+/** En una línea de Respi, el chat es suyo mientras siga sin asignar, asignado a Respi o al dueño de la línea (lo que queda al crearse). Si se le pasó a otra persona, deja de serlo. */
+export const isAlone = (ctx: Ctx, assignedTo: string | null): ctx is Ctx & { solo: Alone } => !!ctx.solo && (assignedTo === ctx.solo.advisorId || (ctx.respiLine && (assignedTo === null || assignedTo === ctx.lineAdvisor)));
 
 /** Envía lo que venció. Se vuelve a comprobar todo: entre el borrador y el envío pueden pasar varios minutos. */
 async function sendDue(db: Client, ctx: Ctx, now: number) {
@@ -103,7 +106,7 @@ async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, busi
     try {
       if (isAlone(ctx, chat.assigned_to)) {
         const at = sendTime(ctx.solo, Date.parse(chat.last_t!), Date.now());
-        const d = await draftFor(db, id, { userId: null, instruction: '', countdown: null, sendAt: at, alone: true });
+        const d = await draftFor(db, id, { userId: null, instruction: '', countdown: null, sendAt: at, alone: true, respi: ctx.solo.advisorId });
         if (d && d.needsHuman && !d.doNotContact) await planHandOff(db, chat, ctx.solo, d.id, d.reason || 'Hace falta una persona.', at);
       } else await draftFor(db, id, { userId: null, instruction: '', countdown: wait });
       written = true;

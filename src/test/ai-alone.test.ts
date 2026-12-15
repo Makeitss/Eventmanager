@@ -26,3 +26,24 @@ describe('Respi atiende sola', () => {
     for (const s of ['Qué colores tiene?', 'Tienen el Samsung A55?', 'cuánto vale']) expect(PAYMENT.test(s), s).toBe(false);
   });
 });
+
+describe('qué chats atiende Respi sola', async () => {
+  const { isAlone } = await import('@/lib/ai-autopilot.server');
+  const respi = 'r', daniel = 'd', owner = 'o';
+  const solo = { ...ALONE_DEFAULT, enabled: true, advisorId: respi, handoffTo: daniel };
+  const ctx = (respiLine: boolean, lineAdvisor: string | null = owner) => ({ line: { id: 'l', org_id: 'x' }, lineAdvisor, respiLine, auto: false, solo });
+  it('en una línea donde Respi es miembro, los chats que quedaron del dueño son de Respi', () => {
+    expect(isAlone(ctx(true), owner)).toBe(true);
+    expect(isAlone(ctx(true), null)).toBe(true);
+    expect(isAlone(ctx(true), respi)).toBe(true);
+  });
+  it('si se le pasó a Daniel u otra persona, vuelve a ser copiloto', () => {
+    expect(isAlone(ctx(true), daniel)).toBe(false);
+    expect(isAlone(ctx(true), 'otra')).toBe(false);
+  });
+  it('en otras líneas solo atiende lo asignado a Respi', () => {
+    expect(isAlone(ctx(false), owner)).toBe(false);
+    expect(isAlone(ctx(false), respi)).toBe(true);
+    expect(isAlone({ ...ctx(true), solo: null }, owner)).toBe(false);
+  });
+});

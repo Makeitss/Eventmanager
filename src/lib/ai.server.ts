@@ -206,8 +206,11 @@ export interface Drafted { id: string; needsHuman: boolean; reason: string; bloc
  * `sendAt` (ms) manda sobre `countdown`. `alone`: Respi atiende el chat sin un asesor detrás.
  * Devuelve null si no guardó nada (llegó otro mensaje u otra persona pidió el borrador).
  */
-export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null; sendAt?: number; alone?: boolean }): Promise<Drafted | null> {
-  const { chat, rows, turns, advisor, customer } = await readChat(db, conversationId);
+export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null; sendAt?: number; alone?: boolean; respi?: string }): Promise<Drafted | null> {
+  const read = await readChat(db, conversationId);
+  const { chat, rows, turns, customer } = read;
+  // Sola, Respi escribe con su propio entrenamiento, no con el de quien tenga asignado el chat.
+  const advisor = o.alone && o.respi ? o.respi : read.advisor;
   // Si lo último es una foto o un audio sin texto, Respi no puede saber qué dice.
   const unread = rows.slice(0, Math.max(0, rows.findIndex((x) => x.from_me) === -1 ? rows.length : rows.findIndex((x) => x.from_me)));
   const media = unread.find((x) => !x.body);
