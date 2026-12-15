@@ -39,7 +39,7 @@ function readChats(s: Session, lineId: string | null, period?: { start: string; 
 type Chat = Awaited<ReturnType<typeof readChats>>['rows'][number];
 
 async function readLines(s: Session) {
-  const r = await s.mine.from('whatsapp_lines').select('id,display_name,phone').order('display_name');
+  const r = await s.mine.from('whatsapp_lines').select('id,display_name,phone').is('deleted_at', null).order('display_name');
   if (r.error) throw new Error(r.error.message);
   return r.data;
 }

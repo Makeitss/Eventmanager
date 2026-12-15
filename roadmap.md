@@ -1,5 +1,9 @@
 # respondo · CRM ALVAGARA
 ## Solicitud actual
+- [x] Bandeja del asesor sin encabezado, para que el chat ocupe toda la pantalla.
+- [x] Al cerrar la sesión de una línea, sus chats salen de la Bandeja y se conservan en Clientes.
+- [x] Botón «Eliminar línea» para el administrador: cierra la sesión y borra la línea en el puente.
+- [ ] El servidor del puente debe aceptar `DELETE /lines/:id`; sin eso solo cierra la sesión y conserva el nombre de la línea (el repositorio del puente está en 0.4.0 y no lo incluye).
 - [x] Confirmar que existen BRIDGE_URL, BRIDGE_API_KEY y BRIDGE_HMAC_SECRET con los nombres exactos; sus valores permanecen ocultos.
 - [x] Solicitar la republicación para cargar los secretos en el servidor publicado, sin cambiar código, puente ni conexión; despliegue programado, pendiente de comprobar en Líneas. Dirección indicada por el propietario: https://wa.132-145-209-138.sslip.io (sin barra final), valor guardado no verificable con el listado de Secrets.
 - [x] Diagnosticar el botón «Vincular»: faltaban la dirección y las claves seguras del puente.

@@ -117,6 +117,7 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 | El puente registra `status 401` | `BRIDGE_HMAC_SECRET` no es igual en los dos lados |
 | El puente registra `status 404` | La línea no existe en el CRM, o `CRM_BASE_URL` está mal |
 | Una línea dice «El servidor del puente todavía no tiene esta línea» | Toca **Crear en el puente**. Si dice «versión anterior», actualiza el puente a la 0.5.0 |
+| Al eliminar una línea dice «versión anterior» | La sesión de WhatsApp sí se cerró, pero el puente no acepta `DELETE /lines/:id`: actualízalo para que también borre la línea |
 | El envío tarda unos segundos | El puente es anterior a 0.5.0 y simula «escribiendo…» en cada mensaje |
 | Líneas dice «rechaza la clave» | `BRIDGE_API_KEY` no es igual en Lovable y en el servidor |
 | Los mensajes tardan unos 15 segundos en aparecer | Falta la última línea del paso 1 (tiempo real) o se cortó la conexión |

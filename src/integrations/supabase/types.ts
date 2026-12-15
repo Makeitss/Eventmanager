@@ -789,6 +789,7 @@ export type Database = {
           first_t: string | null
           follow_up_priority: string | null
           handoff_to: string | null
+          hidden_at: string | null
           id: string
           is_new: boolean | null
           last_from_me: boolean | null
@@ -836,6 +837,7 @@ export type Database = {
           first_t?: string | null
           follow_up_priority?: string | null
           handoff_to?: string | null
+          hidden_at?: string | null
           id?: string
           is_new?: boolean | null
           last_from_me?: boolean | null
@@ -882,6 +884,7 @@ export type Database = {
           first_t?: string | null
           follow_up_priority?: string | null
           handoff_to?: string | null
+          hidden_at?: string | null
           id?: string
           is_new?: boolean | null
           last_from_me?: boolean | null
@@ -1816,6 +1819,7 @@ export type Database = {
           advisor_id: string | null
           bridge_session_id: string | null
           created_at: string | null
+          deleted_at: string | null
           display_name: string | null
           ext_version: string | null
           heartbeat: Json | null
@@ -1836,6 +1840,7 @@ export type Database = {
           advisor_id?: string | null
           bridge_session_id?: string | null
           created_at?: string | null
+          deleted_at?: string | null
           display_name?: string | null
           ext_version?: string | null
           heartbeat?: Json | null
@@ -1855,6 +1860,7 @@ export type Database = {
           advisor_id?: string | null
           bridge_session_id?: string | null
           created_at?: string | null
+          deleted_at?: string | null
           display_name?: string | null
           ext_version?: string | null
           heartbeat?: Json | null

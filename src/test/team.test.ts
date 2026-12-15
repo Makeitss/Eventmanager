@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createMember, requireAdmin, temporaryPassword, updateMember } from "@/lib/team.server";
+import { createMember, removeLine, requireAdmin, temporaryPassword, updateMember } from "@/lib/team.server";
 import { lineInput, memberInput } from "@/lib/team";
 
 type Client = Parameters<typeof createMember>[0];
@@ -63,5 +63,30 @@ describe("Equipo", () => {
     expect(valid("SofiaAlvagara")).toBe(true);
     expect(valid("sofía prueba")).toBe(false);
     expect(valid("a@b.com")).toBe(false);
+  });
+});
+
+describe("Eliminar una línea", () => {
+  it("no la elimina si el puente no confirma el cierre de sesión, y nunca borra chats ni clientes", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("BRIDGE_URL", "https://bridge.example.test");
+    vi.stubEnv("BRIDGE_API_KEY", "test-key");
+    const answers = [new Response("caído", { status: 502 }), new Response("{}", { status: 200 }), new Response("{}", { status: 200 })];
+    vi.stubGlobal("fetch", vi.fn(async () => answers.shift()!));
+    const calls: string[] = [];
+    const table = (name: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "is"]) q[m] = () => q;
+      q["maybeSingle"] = async () => ({ data: { id: "l1", display_name: "Nick", bridge_session_id: "nick" }, error: null });
+      for (const m of ["update", "delete", "insert"]) q[m] = () => { calls.push(`${name}.${m}`); return q; };
+      q["then"] = (done: (v: { error: null }) => unknown) => done({ error: null });
+      return q;
+    };
+    const admin = { from: table } as unknown as Client;
+    await expect(removeLine(admin, actor, "l1")).rejects.toThrow("no se eliminó");
+    expect(calls).toEqual([]);
+    await expect(removeLine(admin, actor, "l1")).resolves.toEqual({ bridgeProblem: null });
+    expect(calls).toEqual(["conversations.update", "whatsapp_lines.update", "line_members.delete", "audit_log.insert"]);
+    vi.unstubAllEnvs(); vi.unstubAllGlobals();
   });
 });

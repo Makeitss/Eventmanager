@@ -32,7 +32,7 @@ function useReminders() {
 export function Notifications() {
   const [open, setOpen] = useState(false);
   const due = useReminders();
-  const { conversations, total, isLoading, error } = useConversations({ filter: 'Esperando', limit: 200 });
+  const { conversations, total, isLoading, error } = useConversations({ filter: 'Esperando', limit: 200, inbox: true });
   const { late, broken } = useAlerts(conversations, !isLoading && !error);
   const waiting = [...conversations].sort((a, b) => b.minutes - a.minutes).slice(0, 50);
   const pending = waiting.length + due.length + broken.length;

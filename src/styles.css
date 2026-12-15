@@ -263,6 +263,8 @@ h1 { font-size: 23px; font-weight: 750; line-height: 1.35; }
 .heading-actions button,.heading-actions a { font-size: 10px; }
 .copilot-indicator { font-size: 10px; color: var(--primary); display: flex; align-items: center; gap: 6px; }
 .inbox-page { padding: 0 26px 22px; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.advisor-inbox .inbox-workspace { margin-top: 14px; }
+@media(max-width:760px) { .advisor-inbox .inbox-workspace { margin-top: 0; } }
 .inbox-workspace { flex: 1; display: flex; min-height: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--card); box-shadow: var(--shadow-soft); }
 .conversation-column { width: 310px; display: flex; flex-direction: column; flex-shrink: 0; min-height: 0; border-right: 1px solid var(--border); }
 .list-heading { display: flex; align-items: center; justify-content: space-between; padding: 11px 17px 6px; }

@@ -31,7 +31,7 @@ export const Route = createFileRoute('/api/public/wa-ingest')({
         const { supabaseAdmin: db } = await import('@/integrations/supabase/client.server');
         const ingest = await import('@/lib/ingest.server');
         try {
-          const lines = await db.from('whatsapp_lines').select('id,org_id,phone,display_name,bridge_session_id');
+          const lines = await db.from('whatsapp_lines').select('id,org_id,phone,display_name,bridge_session_id').is('deleted_at', null);
           if (lines.error) throw new Error(lines.error.message);
           const line = lines.data.find((l) => bridgeLineId(l) === head.data.line);
           if (!line) return new Response('Unknown line', { status: 404 });
@@ -46,6 +46,8 @@ export const Route = createFileRoute('/api/public/wa-ingest')({
               // El QR no se guarda: la base deja leer la línea a su asesor, y quien tenga el QR puede vincularse.
               const r = await db.from('whatsapp_lines').update({ status: event.state, last_qr: null, ...(closed ? { send_enabled: false } : {}) }).eq('id', line.id);
               if (r.error) throw new Error(r.error.message);
+              // Sin sesión, sus chats salen de la Bandeja (siguen en Clientes).
+              if (event.state === 'logged_out') await ingest.hideLineChats(db, line.id);
               const phone = event.phone?.replace(/^57(?=\d{10}$)/, '');
               if (phone && phone !== line.phone) {
                 const p = await db.from('whatsapp_lines').update({ phone }).eq('id', line.id);

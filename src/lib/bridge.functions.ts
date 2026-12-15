@@ -19,7 +19,7 @@ const lineInput = z.object({ lineId: z.string().uuid() });
 export const getBridgeOverview = createServerFn({ method: 'GET' })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const r = await context.supabase.from('whatsapp_lines').select('id,display_name,phone,status,send_enabled,send_rate_per_hour,last_heartbeat_at,heartbeat,bridge_session_id').order('display_name');
+    const r = await context.supabase.from('whatsapp_lines').select('id,display_name,phone,status,send_enabled,send_rate_per_hour,last_heartbeat_at,heartbeat,bridge_session_id').is('deleted_at', null).order('display_name');
     if (r.error) throw new Error('No se pudieron leer las líneas');
     const configured = bridgeConfigured();
     let reachable = false; let latencyMs: number | null = null; let keyOk: boolean | null = null; let known: string[] | null = null;
@@ -33,7 +33,7 @@ export const getBridgeOverview = createServerFn({ method: 'GET' })
   });
 
 async function resolveLine(supabase: SupabaseClient<Database>, lineId: string) {
-  const r = await supabase.from('whatsapp_lines').select('id,display_name,bridge_session_id').eq('id', lineId).maybeSingle();
+  const r = await supabase.from('whatsapp_lines').select('id,display_name,bridge_session_id').eq('id', lineId).is('deleted_at', null).maybeSingle();
   if (r.error || !r.data) throw new Error('Línea no encontrada');
   return bridgeLineId(r.data);
 }
@@ -63,8 +63,14 @@ export const runLineAction = createServerFn({ method: 'POST' })
   .handler(async ({ context, data }) => {
     if (!(await isManager(context.supabase))) return { ok: false, error: 'Solo un administrador o supervisor puede vincular líneas.' };
     const id = await resolveLine(context.supabase, data.lineId);
-    try { await bridgeFetch(`/lines/${id}/${data.action}`, 'POST'); return { ok: true, error: null as string | null }; }
+    try { await bridgeFetch(`/lines/${id}/${data.action}`, 'POST'); }
     catch (e) { return { ok: false, error: bridgeProblem(e, id) }; }
+    // Sin sesión, los chats de la línea salen de la Bandeja (siguen en Clientes). El puente también lo avisa.
+    if (data.action === 'logout') try {
+      const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+      await (await import('./ingest.server')).hideLineChats(supabaseAdmin, data.lineId);
+    } catch { console.error('[lineas] No se retiraron los chats de la Bandeja al cerrar sesión.'); }
+    return { ok: true, error: null as string | null };
   });
 
 /** Crea en el servidor del puente una línea que ya existe en el CRM (por ejemplo, una creada antes de la 0.5.0). */
@@ -74,7 +80,7 @@ export const addLineToBridge = createServerFn({ method: 'POST' })
   .handler(async ({ context, data }) => {
     const admin = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
     if (admin.error || admin.data !== true) return { ok: false, error: 'Solo un administrador puede crear líneas en el puente.' };
-    const r = await context.supabase.from('whatsapp_lines').select('id,display_name,bridge_session_id').eq('id', data.lineId).maybeSingle();
+    const r = await context.supabase.from('whatsapp_lines').select('id,display_name,bridge_session_id').eq('id', data.lineId).is('deleted_at', null).maybeSingle();
     if (r.error || !r.data) return { ok: false, error: 'Línea no encontrada' };
     const problem = await registerBridgeLine(bridgeLineId(r.data), r.data.display_name ?? bridgeLineId(r.data));
     return problem ? { ok: false, error: problem } : { ok: true, error: null as string | null };

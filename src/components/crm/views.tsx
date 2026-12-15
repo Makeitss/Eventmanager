@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Smartphone, QrCode, ShieldCheck, Plus } from 'lucide-react';
+import { Smartphone, QrCode, ShieldCheck, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useOrgSettings } from '@/lib/crm/data';
 import { pauseLineAi } from '@/lib/admin.functions';
@@ -10,7 +10,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { addLineToBridge, getBridgeOverview, getLineQr, runLineAction } from '@/lib/bridge.functions';
-import { createWhatsappLine, getTeam } from '@/lib/team.functions';
+import { createWhatsappLine, deleteWhatsappLine, getTeam } from '@/lib/team.functions';
 import { lineInput } from '@/lib/team';
 import { toast } from 'sonner';
 
@@ -26,6 +26,7 @@ export function Lines() {
   }
   const [open, setOpen] = useState<{ id: string; name: string } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const lines = data?.lines ?? [];
   return <main className="standard-page">
     <PageHeading title="Líneas de WhatsApp" subtitle="Tus asesores y sus canales de conversación.">{role === 'admin' && <Button onClick={() => setAdding(true)}><Plus size={16}/>Agregar línea</Button>}</PageHeading>
@@ -38,11 +39,29 @@ export function Lines() {
       <Button variant="outline" className="w-full" disabled={!data} onClick={() => setOpen({ id: l.id, name: l.display_name ?? 'Línea' })}><QrCode size={16}/>{l.status === 'online' ? 'Administrar' : 'Vincular'}</Button>
       <LineSending key={`${l.id}-${l.send_enabled}-${l.send_rate_per_hour}`} line={{ id: l.id, name: l.display_name ?? 'Línea', enabled: l.send_enabled, perHour: l.send_rate_per_hour }} onSaved={() => void refetch()}/>
       <LineRespi id={l.id} name={l.display_name ?? 'Línea'}/>
+      {role === 'admin' && <Button variant="ghost" size="sm" className="w-full text-destructive" onClick={() => setRemoving({ id: l.id, name: l.display_name ?? 'Línea' })}><Trash2 size={15}/>Eliminar línea</Button>}
     </article>)}</div>
     <div className="system-status"><ShieldCheck size={19}/><span>{isError ? 'No se pudo leer el estado de las líneas.' : !data ? 'Consultando el puente…' : !data.configured ? 'Puente sin configurar · Faltan la dirección y las claves del servidor.' : data.reachable && data.keyOk === false ? 'El puente responde, pero rechaza la clave · BRIDGE_API_KEY debe ser igual en Lovable y en el servidor.' : data.reachable ? `Puente en línea · Latencia ${data.latencyMs} ms` : 'El puente no responde · Revisa que el servidor esté encendido.'}</span></div>
     {open && <LinkDialog line={open} onClose={() => { setOpen(null); void refetch(); }}/>}
+    {removing && <RemoveLineDialog line={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); void refetch(); }}/>}
     {adding && <NewLineDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refetch(); }}/>}
   </main>;
+}
+
+function RemoveLineDialog({ line, onClose, onDone }: { line: { id: string; name: string }; onClose: () => void; onDone: () => void }) {
+  const remove = useServerFn(deleteWhatsappLine); const queryClient = useQueryClient(); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  async function confirm() {
+    setBusy(true); setError('');
+    const r = await remove({ data: { lineId: line.id } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+    if (!r.ok) { setError(r.error); return; }
+    if (r.data.bridgeProblem) toast.warning(`Línea eliminada del CRM. ${r.data.bridgeProblem}`); else toast.success(`Línea ${line.name} eliminada, también en el servidor del puente`);
+    void queryClient.invalidateQueries({ queryKey: ['crm-lines'] }); void queryClient.invalidateQueries({ queryKey: ['crm-conversations'] }); onDone();
+  }
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent>
+    <DialogHeader><DialogTitle>Eliminar la línea {line.name}</DialogTitle><DialogDescription>Se cierra su sesión de WhatsApp, se borra del servidor del puente y sus chats salen de la Bandeja. Los clientes y su historial se conservan en Clientes.</DialogDescription></DialogHeader>
+    {error && <div role="alert" className="form-error">{error}</div>}
+    <DialogFooter className="gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancelar</Button><Button variant="destructive" disabled={busy} onClick={() => void confirm()}>{busy ? 'Eliminando…' : 'Eliminar línea'}</Button></DialogFooter>
+  </DialogContent></Dialog>;
 }
 
 function NewLineDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
@@ -86,9 +105,9 @@ function LineRespi({ id, name }: { id: string; name: string }) {
 
 const statusLabel: Record<string, string> = { pending_qr: 'Esperando QR', connecting: 'Conectando', online: 'En línea', offline: 'Sin conexión', logged_out: 'Sesión cerrada', banned: 'Bloqueada', error: 'Error' };
 function LinkDialog({ line, onClose }: { line: { id: string; name: string }; onClose: () => void }) {
-  const qrFn = useServerFn(getLineQr); const actionFn = useServerFn(runLineAction);
+  const qrFn = useServerFn(getLineQr); const actionFn = useServerFn(runLineAction); const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['crm-qr', line.id], refetchInterval: 4000, queryFn: () => qrFn({ data: { lineId: line.id } }) });
-  const action = useMutation({ mutationFn: (a: 'connect' | 'logout') => actionFn({ data: { lineId: line.id, action: a } }), onSuccess: (r) => { if (!r.ok) toast.error(r.error ?? 'No se pudo completar'); else toast.success('Orden enviada al puente'); } });
+  const action = useMutation({ mutationFn: (a: 'connect' | 'logout') => actionFn({ data: { lineId: line.id, action: a } }), onSuccess: (r, a) => { if (!r.ok) toast.error(r.error ?? 'No se pudo completar'); else { toast.success(a === 'logout' ? 'Sesión cerrada: sus chats salieron de la Bandeja y siguen en Clientes' : 'Orden enviada al puente'); if (a === 'logout') void queryClient.invalidateQueries({ queryKey: ['crm-conversations'] }); } } });
   const st = data?.status ?? 'connecting';
   return <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}><DialogContent><DialogHeader><DialogTitle>Vincular línea de {line.name}</DialogTitle><DialogDescription>En el celular: WhatsApp → Dispositivos vinculados → Vincular un dispositivo, y escanea el código.</DialogDescription></DialogHeader><div className="grid place-items-center gap-3 py-2"><strong>{statusLabel[st] ?? st}</strong>{data?.error ? <p className="text-destructive text-sm">{data.error}</p> : st === 'online' ? <p className="text-sm">La línea está vinculada y recibiendo mensajes.</p> : data?.qr ? <img src={data.qr} alt="Código QR para vincular WhatsApp" width={256} height={256}/> : <p className="text-sm">Pulsa «Regenerar QR» para pedir un código nuevo.</p>}</div><DialogFooter className="gap-2 sm:justify-between"><Button variant="outline" disabled={action.isPending} onClick={() => action.mutate('logout')}>Cerrar sesión</Button><Button variant="outline" disabled={action.isPending} onClick={() => action.mutate('connect')}>Reconectar</Button><Button disabled={action.isPending} onClick={() => action.mutate('connect')}>Regenerar QR</Button></DialogFooter></DialogContent></Dialog>;
 }

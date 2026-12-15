@@ -3,7 +3,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 import type { LineInput, MemberInput, MemberUpdate, TeamData } from './team';
-import { bridgeLineId, freeBridgeId, registerBridgeLine } from './bridge.server';
+import { bridgeLineId, freeBridgeId, registerBridgeLine, removeBridgeLine } from './bridge.server';
 
 type Client = SupabaseClient<Database>;
 export interface Actor {
@@ -48,7 +48,7 @@ async function audit(admin: Client, actor: Actor, action: string, userId: string
 export async function listTeam(admin: Client, actor: Actor): Promise<TeamData> {
   const [profiles, lines, accounts] = await Promise.all([
     admin.from('profiles').select('id,full_name,active').eq('org_id', actor.org).order('full_name'),
-    admin.from('whatsapp_lines').select('id,display_name,phone,advisor_id').eq('org_id', actor.org).order('display_name'),
+    admin.from('whatsapp_lines').select('id,display_name,phone,advisor_id').eq('org_id', actor.org).is('deleted_at', null).order('display_name'),
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
   check(profiles.error ?? lines.error ?? accounts.error, 'No se pudo leer el equipo.');
@@ -82,7 +82,7 @@ export async function listTeam(admin: Client, actor: Actor): Promise<TeamData> {
 
 async function checkLines(admin: Client, actor: Actor, lineIds: string[]) {
   if (!lineIds.length) return;
-  const r = await admin.from('whatsapp_lines').select('id').eq('org_id', actor.org).in('id', lineIds);
+  const r = await admin.from('whatsapp_lines').select('id').eq('org_id', actor.org).is('deleted_at', null).in('id', lineIds);
   check(r.error, 'No se pudieron comprobar las líneas.');
   if (r.data?.length !== new Set(lineIds).size) throw new TeamError('Una de las líneas no existe.');
 }
@@ -172,7 +172,7 @@ export async function createLine(admin: Client, actor: Actor, input: LineInput) 
     if (!owner.data) throw new TeamError('El asesor elegido no está disponible.');
   }
   // Cada línea queda con un código propio en el puente, aunque dos asesores se llamen igual.
-  const others = await admin.from('whatsapp_lines').select('display_name,bridge_session_id').eq('org_id', actor.org);
+  const others = await admin.from('whatsapp_lines').select('display_name,bridge_session_id').eq('org_id', actor.org).is('deleted_at', null);
   check(others.error, 'No se pudo crear la línea.');
   const bridgeId = freeBridgeId(input.name, (others.data ?? []).map(bridgeLineId));
   const r = await admin.from('whatsapp_lines').insert({
@@ -186,6 +186,28 @@ export async function createLine(admin: Client, actor: Actor, input: LineInput) 
   if (logged.error) console.error('[equipo] No se registró la creación de la línea.');
   // La línea ya existe en el CRM; si el puente falla, Líneas ofrece crearla en el servidor después.
   return { id, bridgeProblem: await registerBridgeLine(bridgeId, input.name) };
+}
+
+/**
+ * Elimina una línea: cierra su sesión en el puente, la quita de las listas y saca sus chats de la Bandeja.
+ * Los chats y los clientes no se borran: siguen en Clientes.
+ */
+export async function removeLine(admin: Client, actor: Actor, lineId: string) {
+  const line = await admin.from('whatsapp_lines').select('id,display_name,bridge_session_id').eq('id', lineId).eq('org_id', actor.org).is('deleted_at', null).maybeSingle();
+  check(line.error, 'No se pudo leer la línea.');
+  if (!line.data) throw new TeamError('Esa línea ya no existe.');
+  // Primero el servidor: si no confirma el cierre, WhatsApp seguiría vinculado sin que nadie lo vea.
+  const bridge = await removeBridgeLine(bridgeLineId(line.data));
+  if (!bridge.closed) throw new TeamError(`${bridge.problem} La línea no se eliminó. Intenta de nuevo.`);
+  const hidden = await admin.from('conversations').update({ hidden_at: new Date().toISOString() }).eq('line_id', lineId).is('hidden_at', null);
+  check(hidden.error, 'No se pudieron retirar los chats de la Bandeja.');
+  const gone = await admin.from('whatsapp_lines').update({ deleted_at: new Date().toISOString(), status: 'logged_out', send_enabled: false, advisor_id: null, last_qr: null }).eq('id', lineId).eq('org_id', actor.org);
+  check(gone.error, 'No se pudo eliminar la línea.');
+  const members = await admin.from('line_members').delete().eq('line_id', lineId);
+  if (members.error) console.error('[equipo] No se quitaron los accesos de la línea eliminada.');
+  const logged = await admin.from('audit_log').insert({ org_id: actor.org, user_id: actor.id, action: 'line_deleted', entity: 'whatsapp_lines', entity_id: lineId, meta: {} });
+  if (logged.error) console.error('[equipo] No se registró la eliminación de la línea.');
+  return { bridgeProblem: bridge.problem };
 }
 
 export async function resetMemberPassword(admin: Client, actor: Actor, userId: string) {

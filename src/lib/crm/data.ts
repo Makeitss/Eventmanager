@@ -102,7 +102,7 @@ export function useLines() {
   const query = useQuery({
     queryKey: ['crm-lines', user?.id], enabled: !!user && profileReady, refetchInterval: 30_000,
     queryFn: async () => {
-      const r = await supabase.from('whatsapp_lines').select('id,display_name,phone,status,send_enabled,advisor_id,last_heartbeat_at,line_members(user_id)').order('display_name');
+      const r = await supabase.from('whatsapp_lines').select('id,display_name,phone,status,send_enabled,advisor_id,last_heartbeat_at,line_members(user_id)').is('deleted_at', null).order('display_name');
       if (r.error) throw r.error;
       return r.data.map((l): Line => ({ id: l.id, name: (l.display_name ?? l.phone).split(' · ')[0]!, status: l.status as string, sendEnabled: l.send_enabled, lastBeat: l.last_heartbeat_at, mine: l.advisor_id === user!.id || l.line_members.some((m) => m.user_id === user!.id) }));
     },
@@ -113,7 +113,7 @@ export function useLines() {
 
 // ---------- Conversaciones ----------
 export type Filter = 'Todas' | 'Mías' | 'Esperando' | 'Sin leer' | 'Frías';
-export interface View { filter?: Filter; lineId?: string; search?: string; limit?: number; chat?: string; sort?: 'puntaje' | 'prioridad'; minScore?: number }
+export interface View { filter?: Filter; lineId?: string; search?: string; limit?: number; chat?: string; /** Bandeja: sin los chats de líneas con la sesión cerrada o eliminadas. */ inbox?: boolean; sort?: 'puntaje' | 'prioridad'; minScore?: number }
 const CLOSED = ['Venta cerrada', 'Perdido'];
 
 /** Filtra y busca en la base, no solo en lo que ya está en pantalla. `total` cuenta todo lo que coincide. */
@@ -139,6 +139,7 @@ export function useConversations(view: View = {}, enabled = true) {
       if (view.filter === 'Frías') request = request.or('cold.eq.true,temperature.eq.frío');
       if (view.lineId) request = request.eq('line_id', view.lineId);
       if (view.chat) request = request.eq('id', view.chat);
+      if (view.inbox) request = request.is('hidden_at', null);
       // Oportunidades y Seguimiento: solo ventas abiertas.
       if (view.sort) request = request.not('stage', 'in', `(${CLOSED.map((s) => `"${s}"`).join(',')})`);
       if (view.sort === 'puntaje') request = request.gte('opportunity_score', view.minScore ?? 0).order('opportunity_score', { ascending: false });

@@ -23,7 +23,7 @@ async function collect(s: Session, org: string, period: Period): Promise<Insight
   const since = new Date(Math.min(span.before.start, now - 7 * 86_400_000)).toISOString(); const from = new Date(span.start).toISOString(); const to = new Date(span.end).toISOString();
   const [config, people, lines, chats, messages, tasks, drafts, stages] = await Promise.all([
     loadConfig(s.admin, org), listPeople(s),
-    s.mine.from('whatsapp_lines').select('id,display_name,advisor_id,status,send_enabled').order('display_name').then(must),
+    s.mine.from('whatsapp_lines').select('id,display_name,advisor_id,status,send_enabled').is('deleted_at', null).order('display_name').then(must),
     readAll(MAX_CHATS, (a, b) => s.mine.from('conversations').select('id,line_id,assigned_to,stage,waiting,waiting_since,last_from_me,last_t,first_t,models,products,cold,contacts(display_name)').order('last_t', { ascending: false, nullsFirst: false }).order('id').range(a, b)),
     // Del más nuevo al más antiguo: si se llega al tope, lo de ahora queda completo.
     readAll(MAX_MESSAGES, (a, b) => s.mine.from('messages').select('id,conversation_id,line_id,t,from_me,is_auto,source,type,ack,sender_user_id,duration,extra').gte('t', since).order('t', { ascending: false }).order('id').range(a, b)),

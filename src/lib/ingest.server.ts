@@ -234,11 +234,21 @@ export async function recompute(db: Client, conversationId: string, config: Requ
 }
 
 // ---------- Eventos ----------
+/** La línea cerró sesión o se eliminó: sus chats salen de la Bandeja. Nunca se borran: siguen en Clientes. */
+export async function hideLineChats(db: Client, lineId: string) {
+  check((await db.from('conversations').update({ hidden_at: new Date().toISOString() }).eq('line_id', lineId).is('hidden_at', null)).error);
+}
+/** Un mensaje posterior al cierre de sesión devuelve el chat a la Bandeja; el historial anterior no. */
+async function showAgain(db: Client, conversationId: string, t: number) {
+  check((await db.from('conversations').update({ hidden_at: null }).eq('id', conversationId).lt('hidden_at', iso(t))).error);
+}
+
 export async function ingestMessage(db: Client, line: IngestLine, event: z.infer<typeof messageEvent>) {
   const config = await loadConfig(db, line.org_id);
   const conversation = await saveConversation(db, line, event, !event.message.from_me);
   await saveMessages(db, line, conversation, [event.message], 'wa_realtime', config);
   await recompute(db, conversation, config);
+  await showAgain(db, conversation, event.message.t);
   if (event.message.from_me) await syncOutbound(db, line, event.message.id);
   await (await import('./ai.server')).expireDrafts(db, conversation);
 }
@@ -249,6 +259,7 @@ export async function ingestCall(db: Client, line: IngestLine, event: z.infer<ty
   const extra = { outcome: event.outcome, duration: event.duration ?? null, video: event.video ?? false };
   await saveMessages(db, line, conversation, [{ id: `call:${event.call_id}`, t: event.t, from_me: event.from_me, type: 'call_log', duration: event.duration, extra }], 'wa_realtime', config);
   await recompute(db, conversation, config);
+  await showAgain(db, conversation, event.t);
 }
 
 const SENT_STATUS = { 1: 'sent', 2: 'delivered', 3: 'read', 4: 'read' } as const;

@@ -37,6 +37,11 @@ export const createWhatsappLine = createServerFn({ method: 'POST' })
   .validator((d: unknown) => lineInput.parse(d))
   .handler(({ context, data }) => run(async (team, admin) => team.createLine(admin, await team.requireAdmin(context.supabase, context.userId), data)));
 
+export const deleteWhatsappLine = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ lineId: z.string().uuid() }).parse(d))
+  .handler(({ context, data }) => run(async (team, admin) => team.removeLine(admin, await team.requireAdmin(context.supabase, context.userId), data.lineId)));
+
 export const resetTeamPassword = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ userId: z.string().uuid() }).parse(d))
