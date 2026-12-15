@@ -55,7 +55,7 @@ Las claves se cifran con `SUPABASE_SERVICE_ROLE_KEY`: si esa clave cambia, hay q
 
 Para frenar a Respi en una sola línea, apaga su interruptor en **Líneas**. El equipo puede seguir enviando.
 
-Los borradores automáticos y el contador necesitan el puente versión 0.4.0 o posterior.
+Los borradores automáticos y el contador necesitan el puente versión 0.4.0 o posterior. El envío inmediato y la creación de líneas desde el CRM necesitan la 0.5.0.
 
 ## 5. Encender el puente de WhatsApp
 
@@ -74,13 +74,13 @@ El puente (`Makeitss/alvagara-whatsapp-bridge`) debe correr en un servidor que n
    | `CRM_BASE_URL` | Dirección pública del CRM, con `https://` |
    | `BRIDGE_API_KEY` | Primera clave |
    | `BRIDGE_HMAC_SECRET` | Segunda clave |
-   | `LINES` | `prueba:Prueba` |
+   | `LINES` | Vacío: las líneas se crean desde el CRM |
 
 3. En Lovable, abre **Secrets** y crea `BRIDGE_URL` (dirección `https://` del puente), `BRIDGE_API_KEY` y `BRIDGE_HMAC_SECRET` con los mismos valores.
 
 ## 6. Vincular primero una línea que no sea crítica
 
-Baileys no es oficial y WhatsApp puede restringir el número. En **Líneas → Agregar línea**, registra el número real que usarás para la prueba y elige su asesor. El nombre de la línea debe empezar por el mismo código configurado en `LINES` (por ejemplo, `Prueba` para `prueba:Prueba`).
+Baileys no es oficial y WhatsApp puede restringir el número. En **Líneas → Agregar línea**, registra el número real que usarás para la prueba y elige su asesor. El CRM la crea también en el servidor del puente. Si el puente no respondía en ese momento, la tarjeta muestra **Crear en el puente**.
 
 En **Líneas → Vincular → Regenerar QR**, escanea el código desde el celular de prueba. Escríbele desde otro teléfono y recarga la Bandeja: el mensaje debe aparecer.
 
@@ -96,7 +96,7 @@ El puente tiene su propio tope, `MAX_SENDS_PER_HOUR` (40 si no lo cambias). Siem
 
 ## 7. Pasar a las líneas reales
 
-La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada línea real desde **Líneas → Agregar línea**, ajusta `LINES` en el puente y vincula una línea a la vez. El código de cada línea debe ser el primer nombre, en minúsculas y sin tildes, de la línea en el CRM: cada tarjeta de **Líneas** lo muestra como «Código en el puente» y avisa si el servidor no lo tiene.
+La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada línea real desde **Líneas → Agregar línea** y vincula una línea a la vez; no hace falta tocar el servidor. Cada tarjeta muestra su «Código en el puente» y avisa si el servidor no la tiene.
 
 ## 8. Ajustes del día a día
 
@@ -115,8 +115,9 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 | No aparecen borradores solos | El puente es anterior a 0.4.0, la línea está desconectada o Respi está en pausa en ese chat o en esa línea |
 | «Las claves de IA guardadas ya no se pueden leer» | Cambió la clave de servicio: escríbelas otra vez |
 | El puente registra `status 401` | `BRIDGE_HMAC_SECRET` no es igual en los dos lados |
-| El puente registra `status 404` | El código de `LINES` no coincide con ninguna línea, o `CRM_BASE_URL` está mal |
-| Una línea dice «El servidor del puente no tiene esta línea» | Agrega a `LINES` el código que muestra la tarjeta («Código en el puente») y reinicia el puente |
+| El puente registra `status 404` | La línea no existe en el CRM, o `CRM_BASE_URL` está mal |
+| Una línea dice «El servidor del puente todavía no tiene esta línea» | Toca **Crear en el puente**. Si dice «versión anterior», actualiza el puente a la 0.5.0 |
+| El envío tarda unos segundos | El puente es anterior a 0.5.0 y simula «escribiendo…» en cada mensaje |
 | Líneas dice «rechaza la clave» | `BRIDGE_API_KEY` no es igual en Lovable y en el servidor |
 | Los mensajes tardan unos 15 segundos en aparecer | Falta la última línea del paso 1 (tiempo real) o se cortó la conexión |
 | Un mensaje queda en «Enviando» | El puente no contestó. Se resuelve solo en unos minutos: «enviado» o «No enviado». No lo repitas antes |

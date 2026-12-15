@@ -9,7 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { getBridgeOverview, getLineQr, runLineAction } from '@/lib/bridge.functions';
+import { addLineToBridge, getBridgeOverview, getLineQr, runLineAction } from '@/lib/bridge.functions';
 import { createWhatsappLine, getTeam } from '@/lib/team.functions';
 import { lineInput } from '@/lib/team';
 import { toast } from 'sonner';
@@ -18,6 +18,12 @@ export function Lines() {
   const { user, profileReady, role } = useAuth();
   const overviewFn = useServerFn(getBridgeOverview);
   const { data, isError, refetch } = useQuery({ queryKey: ['crm-bridge', user?.id], enabled: !!user && profileReady, refetchInterval: 30_000, queryFn: () => overviewFn() });
+  const addFn = useServerFn(addLineToBridge);
+  async function addToBridge(lineId: string) {
+    const r = await addFn({ data: { lineId } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor.' }));
+    if (r.ok) toast.success('Línea creada en el servidor del puente'); else toast.error(r.error);
+    void refetch();
+  }
   const [open, setOpen] = useState<{ id: string; name: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const lines = data?.lines ?? [];
@@ -28,7 +34,7 @@ export function Lines() {
       <div><span className="line-icon"><Smartphone size={24}/></span><span className={l.status === 'online' ? 'online-label' : 'offline-label'}>{statusLabel[l.status] ?? 'Sin vincular'}</span></div>
       <h2>{l.display_name ?? 'Línea sin nombre'}</h2><p>{l.phone.length === 10 ? '+57' : '+'} {l.phone}</p>
       <dl><div><dt>Conexión</dt><dd>Puente de WhatsApp</dd></div><div><dt>Último latido</dt><dd>{l.last_heartbeat_at ? new Date(l.last_heartbeat_at).toLocaleString('es-CO', { timeZone: 'America/Bogota' }) : 'Sin datos'}</dd></div><div><dt>Enviados última hora</dt><dd>{l.heartbeat?.sent_last_hour ?? 0}</dd></div><div><dt>Código en el puente</dt><dd>{l.bridgeId || 'Sin código'}</dd></div></dl>
-      {l.inBridge === false && <p className="line-warning" role="alert">El servidor del puente no tiene esta línea. En su archivo .env, agrega <code>{l.bridgeId}:{l.display_name?.split(/[\s·]+/)[0]}</code> a <code>LINES</code> y reinicia el puente.</p>}
+      {l.inBridge === false && <div className="line-warning" role="alert"><p>El servidor del puente todavía no tiene esta línea.</p>{role === 'admin' && <Button size="sm" variant="outline" onClick={() => void addToBridge(l.id)}>Crear en el puente</Button>}</div>}
       <Button variant="outline" className="w-full" disabled={!data} onClick={() => setOpen({ id: l.id, name: l.display_name ?? 'Línea' })}><QrCode size={16}/>{l.status === 'online' ? 'Administrar' : 'Vincular'}</Button>
       <LineSending key={`${l.id}-${l.send_enabled}-${l.send_rate_per_hour}`} line={{ id: l.id, name: l.display_name ?? 'Línea', enabled: l.send_enabled, perHour: l.send_rate_per_hour }} onSaved={() => void refetch()}/>
       <LineRespi id={l.id} name={l.display_name ?? 'Línea'}/>
@@ -50,7 +56,7 @@ function NewLineDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
     setBusy(true); const r = await create({ data: parsed.data }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
     if (!r.ok) { setError(r.error); return; }
-    toast.success('Línea creada con los envíos apagados'); onSaved();
+    if (r.data.bridgeProblem) toast.warning(`Línea creada en el CRM. ${r.data.bridgeProblem}`); else toast.success('Línea creada también en el servidor del puente, con los envíos apagados'); onSaved();
   }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent>
     <DialogHeader><DialogTitle>Agregar una línea real</DialogTitle><DialogDescription>Registra el número que vas a vincular. Los envíos empiezan apagados.</DialogDescription></DialogHeader>

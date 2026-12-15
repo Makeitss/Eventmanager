@@ -3,6 +3,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 import type { LineInput, MemberInput, MemberUpdate, TeamData } from './team';
+import { bridgeLineId, freeBridgeId, registerBridgeLine } from './bridge.server';
 
 type Client = SupabaseClient<Database>;
 export interface Actor {
@@ -170,16 +171,21 @@ export async function createLine(admin: Client, actor: Actor, input: LineInput) 
     check(owner.error, 'No se pudo comprobar el asesor.');
     if (!owner.data) throw new TeamError('El asesor elegido no está disponible.');
   }
+  // Cada línea queda con un código propio en el puente, aunque dos asesores se llamen igual.
+  const others = await admin.from('whatsapp_lines').select('display_name,bridge_session_id').eq('org_id', actor.org);
+  check(others.error, 'No se pudo crear la línea.');
+  const bridgeId = freeBridgeId(input.name, (others.data ?? []).map(bridgeLineId));
   const r = await admin.from('whatsapp_lines').insert({
     org_id: actor.org, phone: input.phone, display_name: input.name, advisor_id: input.advisorId,
-    mode: 'bridge', status: 'offline', send_enabled: false,
+    mode: 'bridge', status: 'offline', send_enabled: false, bridge_session_id: bridgeId,
   }).select('id').single();
   if (r.error?.code === '23505') throw new TeamError('Ese número ya está registrado.');
   check(r.error, 'No se pudo crear la línea.');
   const id = r.data!.id;
   const logged = await admin.from('audit_log').insert({ org_id: actor.org, user_id: actor.id, action: 'line_created', entity: 'whatsapp_lines', entity_id: id, meta: { advisor_id: input.advisorId } });
   if (logged.error) console.error('[equipo] No se registró la creación de la línea.');
-  return id;
+  // La línea ya existe en el CRM; si el puente falla, Líneas ofrece crearla en el servidor después.
+  return { id, bridgeProblem: await registerBridgeLine(bridgeId, input.name) };
 }
 
 export async function resetMemberPassword(admin: Client, actor: Actor, userId: string) {

@@ -3,14 +3,14 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { BridgeError, bridgeConfigured, bridgeFetch, bridgeLineId, type BridgeStatus } from './bridge.server';
+import { BridgeError, bridgeConfigured, bridgeFetch, bridgeLineId, registerBridgeLine, type BridgeStatus } from './bridge.server';
 
 /** Qué decirle a quien administra cuando el puente dice que no. */
 function bridgeProblem(e: unknown, id: string) {
   const status = e instanceof BridgeError ? e.status : -1;
   if (status === 0) return 'Faltan BRIDGE_URL o BRIDGE_API_KEY en la configuración segura del CRM.';
   if (status === 401 || status === 403) return 'La clave del puente no coincide: revisa BRIDGE_API_KEY en Lovable y en el servidor';
-  if (status === 404) return `El servidor del puente no tiene la línea «${id}». Agrégala a LINES en su archivo .env`;
+  if (status === 404) return `El servidor del puente no tiene la línea «${id}». Créala desde la tarjeta de la línea en Líneas`;
   return 'El puente no responde';
 }
 
@@ -65,4 +65,17 @@ export const runLineAction = createServerFn({ method: 'POST' })
     const id = await resolveLine(context.supabase, data.lineId);
     try { await bridgeFetch(`/lines/${id}/${data.action}`, 'POST'); return { ok: true, error: null as string | null }; }
     catch (e) { return { ok: false, error: bridgeProblem(e, id) }; }
+  });
+
+/** Crea en el servidor del puente una línea que ya existe en el CRM (por ejemplo, una creada antes de la 0.5.0). */
+export const addLineToBridge = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => lineInput.parse(d))
+  .handler(async ({ context, data }) => {
+    const admin = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
+    if (admin.error || admin.data !== true) return { ok: false, error: 'Solo un administrador puede crear líneas en el puente.' };
+    const r = await context.supabase.from('whatsapp_lines').select('id,display_name,bridge_session_id').eq('id', data.lineId).maybeSingle();
+    if (r.error || !r.data) return { ok: false, error: 'Línea no encontrada' };
+    const problem = await registerBridgeLine(bridgeLineId(r.data), r.data.display_name ?? bridgeLineId(r.data));
+    return problem ? { ok: false, error: problem } : { ok: true, error: null as string | null };
   });

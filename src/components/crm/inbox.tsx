@@ -102,8 +102,13 @@ function useSend(chat: Conversation | undefined, limit: number) {
   await client.cancelQueries({ queryKey: key });
   client.setQueryData<{ messages: ChatMessage[]; hasOlder: boolean }>(key, old => ({ hasOlder: old?.hasOlder ?? false, messages: [...(old?.messages ?? []), bubble] }));
   const r = await request({ data: { conversationId: chat.id, clientId, text } }).catch(() => ({ ok: false as const, unknown: true, error: 'Se perdió la conexión. No lo repitas todavía: si salió, aparecerá como enviado.' }));
+  // Salió: la burbuja pasa a "Enviado" al instante, sin esperar a releer el chat.
+  if (r.ok) {
+   client.setQueryData<{ messages: ChatMessage[]; hasOlder: boolean }>(key, old => old && { ...old, messages: old.messages.map(m => m.key === clientId && !m.ack ? { ...m, ack: 1 } : m) });
+   void client.invalidateQueries({ queryKey: ['crm-messages', chat.id] }); void client.invalidateQueries({ queryKey: ['crm-conversations'] });
+   return true;
+  }
   await client.invalidateQueries({ queryKey: ['crm-messages', chat.id] }); void client.invalidateQueries({ queryKey: ['crm-conversations'] });
-  if (r.ok) return true;
   toast.error(r.error);
   return !!r.unknown || !!client.getQueryData<{ messages: ChatMessage[] }>(key)?.messages.some(m => m.key === clientId);
  }

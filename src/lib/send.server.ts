@@ -56,8 +56,10 @@ export async function sendMessage(admin: Client, supabase: Client, userId: strin
   const waId = await whatsappId(input.clientId);
   const finish = async (status: 'sent' | 'failed', ack: number, reason: string | null) => {
     // Si WhatsApp ya confirmó algo mejor (entregado, leído), no se retrocede.
-    const q = await admin.from('outbound_queue').update({ status, last_error: reason, ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}) }).eq('client_msg_id', input.clientId).eq('status', 'sending');
-    const m = await admin.from('messages').update({ ack }).eq('client_msg_id', input.clientId).eq('ack', 0);
+    const [q, m] = await Promise.all([
+      admin.from('outbound_queue').update({ status, last_error: reason, ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}) }).eq('client_msg_id', input.clientId).eq('status', 'sending'),
+      admin.from('messages').update({ ack }).eq('client_msg_id', input.clientId).eq('ack', 0),
+    ]);
     if (q.error ?? m.error) console.error(`[envío] No se guardó el estado ${status}: ${(q.error ?? m.error)!.message}`);
     await recompute(admin, input.conversationId, await loadConfig(admin, org_id));
   };
@@ -71,7 +73,8 @@ export async function sendMessage(admin: Client, supabase: Client, userId: strin
   await (await import('./ai.server')).expireDrafts(admin, input.conversationId);
 
   try {
-    await bridgeFetch(`/lines/${bridgeLineId(line.data!)}/send`, 'POST', { to: chat_id, text: input.text, client_msg_id: input.clientId, wa_message_id: waId }, 60_000);
+    // Lo que escribe una persona sale de inmediato; solo el envío automático simula "escribiendo…".
+    await bridgeFetch(`/lines/${bridgeLineId(line.data!)}/send`, 'POST', { to: chat_id, text: input.text, client_msg_id: input.clientId, wa_message_id: waId, typing: source === 'ai_auto_sent' }, 60_000);
   } catch (error) {
     const reason = error instanceof BridgeError ? (error.status === 0 ? 'El puente no está configurado.' : BRIDGE_REASON[error.status]) : undefined;
     if (reason) { await finish('failed', -1, reason); return refuse(reason); }

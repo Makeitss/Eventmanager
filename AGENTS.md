@@ -62,7 +62,8 @@ use the editor.
 - Live updates use one Realtime channel (useLiveUpdates) that only invalidates queries; data is always re-read through RLS.
 - The analysis rules live in src/lib/analysis/rules.ts; never store the pairing QR in the database or log phone numbers or message text.
 - docs/PUESTA_EN_MARCHA.md lists the pending database messages and deployment order; keep it current.
-- A CRM line maps to a bridge line id via bridge_session_id, else the advisor's first name in lowercase.
+- A CRM line maps to a bridge line id via bridge_session_id, else the advisor's first name in lowercase. New lines get a unique bridge_session_id (freeBridgeId) and are created in the bridge with PUT /lines/:id (bridge 0.5.0+); a bridge failure never undoes the CRM line.
+- Manual sends pass typing: false so the bridge sends at once; only automatic Respi sends simulate typing.
 
 ## AI copilot
 - The owner chose Groq and NVIDIA with keys entered in the CRM, as an explicit exception to the AI gateway rule; all calls go through ask() in src/lib/ai-providers.server.ts, which falls back to the next model. Keys are stored encrypted, never returned or logged.
