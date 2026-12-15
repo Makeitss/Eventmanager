@@ -113,6 +113,8 @@ async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, busi
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
       console.error(`[ia] Sin borrador automático: ${error.message}`);
+      // Sola, si la IA sigue sin responder y el cliente ya esperó demasiado, el chat pasa a una persona.
+      if (isAlone(ctx, chat.assigned_to) && now - Date.parse(chat.last_t!) > LATE) await handOff(db, chat, ctx.solo, { motivo: 'Respi no pudo responder a tiempo porque la IA no está disponible.', borrador: '' });
       return { more: false }; // Se reintenta en el próximo pulso.
     }
   }

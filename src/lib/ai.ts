@@ -64,8 +64,12 @@ export type AloneSettings = z.infer<typeof aloneInput>;
 export const ALONE_DEFAULT: AloneSettings = { enabled: false, advisorId: null, handoffTo: null, minSeconds: 30, maxSeconds: 90, message: 'Dame un momentico y ya te confirmo 🙌' };
 /** El cliente pide a una persona o pregunta si habla con una máquina: no se le responde como si nada. */
 export const HUMAN_ASK = /\b(?:(?:eres|es|sos|habl(?:o|ando) con|me responde|me contesta) (?:un |una |el |la )?(?:bot|robot|chatbot|m[aá]quina|ia\b|inteligencia artificial|contestadora|programa)|chatbot|respuesta autom[aá]tica|persona real|eres (?:real|humano|humana|una persona)|hablar con (?:alguien|una persona|un humano|un asesor|un vendedor|el due[ñn]o|el encargado)|me atiende (?:una persona|alguien|un humano))/i;
-/** Cómo pagar, cuotas o crédito: lo confirma una persona. */
-export const PAYMENT = /\b(?:c[oó]mo (?:te |les |le )?(?:pago|pagar|cancelo)|medios? de pago|formas? de pago|m[eé]todos? de pago|nequi|daviplata|bancolombia|transfer|consigna|cuenta (?:de ahorros|bancaria)|tarjeta|dat[aá]fono|contra ?entrega|pago (?:en|al|por)|a cuotas|en cuotas|cr[eé]dito|financ|addi|sistecr[eé]dito|separ(?:ar|o|alo)|apart(?:ar|o|alo)|abono|anticipo|link de pago)/i;
+/** Sola, Respi pasa el chat solo cuando el cliente ya va a pagar o pide cuotas, crédito o separar. Preguntar qué medios reciben no cuenta. */
+export const PAY_NOW = /\b(?:c[oó]mo (?:te |les |le )?(?:pago|pagar|cancelo|consigno|transfiero)|a (?:qu[eé]|cu[aá]l) cuenta|n[uú]mero de (?:la )?cuenta|datos (?:para|de) (?:pago|pagar|consignar|transferir|la cuenta)|link de pago|p[aá]s(?:a|e)me (?:la cuenta|el link|los datos)|ya (?:te |les )?(?:pagu[eé]|consign[eé]|transfer[ií]|envi[eé] el (?:pago|comprobante))|comprobante|soporte de pago|a cuotas|en cuotas|(?<!tarjeta de )cr[eé]dito|financ|addi\b|sistecr[eé]dito|separ(?:ar|o|alo|[aá]rmelo)|apart(?:ar|o|alo|[aá]rmelo)|abono|anticipo)/i;
+/** Reclamos de algo ya comprado. Preguntar si un producto tiene garantía no cuenta. */
+export const COMPLAINT = /reclam|devoluci|devolver(?:lo|la)?\b|devuelv|reembols|demand|estaf|denunci|robad|defectu|no (?:me )?(?:prende|enciende|funciona|sirve|carga)\b|se (?:me )?da[ñn][oó]|lleg[oó] da[ñn]ad|se (?:me )?(?:rompi[oó]|apag[oó])|cancelar (?:el|mi) (?:pedido|compra)|abogad|superintendencia/i;
+/** Pide rebaja o propone un precio: solo una persona puede aceptarlo. */
+export const DISCOUNT = /(?:descuento|rebaja|reb[aá]ja(?:me|lo)|me (?:lo |la )?(?:dej(?:as|a|an)) (?:en|a)\b|precio (?:final|especial)|negociable|[uú]ltimo precio|me hac(?:e|es|en) (?:un |una )?(?:descuento|rebaja|precio))/i;
 export const discardInput = z.object({ draftId: id, reason: text(300).default('') });
 
 export type KnowledgeInput = z.infer<typeof knowledgeInput>;

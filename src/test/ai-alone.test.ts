@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALONE_DEFAULT, aloneInput, HUMAN_ASK, PAYMENT } from '@/lib/ai';
+import { ALONE_DEFAULT, aloneInput, COMPLAINT, DISCOUNT, HUMAN_ASK, PAY_NOW } from '@/lib/ai';
 import { sendTime } from '@/lib/ai-alone.server';
 
 describe('Respi atiende sola', () => {
@@ -21,9 +21,31 @@ describe('Respi atiende sola', () => {
     for (const s of ['¿eres un bot?', 'Quiero hablar con una persona', 'esto es una respuesta automática?', 'me atiende alguien?', 'eres real?']) expect(HUMAN_ASK.test(s), s).toBe(true);
     for (const s of ['Tienen el iPhone 15?', 'Busco un celular para fotos', 'cuánto vale el robot aspiradora', 'tienen inteligencia artificial en ese celular?']) expect(HUMAN_ASK.test(s), s).toBe(false);
   });
-  it('reconoce preguntas de pago', () => {
-    for (const s of ['¿Cómo te pago?', 'reciben nequi?', 'se puede a cuotas', 'tienen crédito?', 'me lo puedes separar', 'pago contra entrega?']) expect(PAYMENT.test(s), s).toBe(true);
-    for (const s of ['Qué colores tiene?', 'Tienen el Samsung A55?', 'cuánto vale']) expect(PAYMENT.test(s), s).toBe(false);
+  it('pasa el chat por pago solo cuando el cliente va a pagar, no cuando pregunta qué medios reciben', () => {
+    for (const s of ['¿Cómo te pago?', 'pásame la cuenta', 'ya te transferí', 'te envío el comprobante', 'se puede a cuotas', 'tienen crédito?', 'me lo puedes separar', 'a qué cuenta consigno']) expect(PAY_NOW.test(s), s).toBe(true);
+    for (const s of ['Qué métodos de pago reciben?', 'reciben tarjeta de crédito?', 'reciben nequi?', 'Qué colores tiene?', 'cuánto vale', 'tiene garantía?']) expect(PAY_NOW.test(s), s).toBe(false);
+  });
+  it('reclamos y rebajas sí pasan; preguntar por la garantía o decir que está caro no', () => {
+    for (const s of ['el celular no prende', 'quiero la devolución', 'me llegó dañado']) expect(COMPLAINT.test(s), s).toBe(true);
+    for (const s of ['tiene garantía?', 'cuánto dura la garantía', 'está muy caro']) expect(COMPLAINT.test(s), s).toBe(false);
+    for (const s of ['me haces un descuento?', 'me lo dejas en menos?', 'cuál es el último precio']) expect(DISCOUNT.test(s), s).toBe(true);
+    for (const s of ['está muy caro', 'tienen algo más barato?', 'cuánto vale']) expect(DISCOUNT.test(s), s).toBe(false);
+  });
+});
+
+describe('cuándo Respi sola pasa el chat sin preguntarle a la IA', async () => {
+  const { mustHandOff } = await import('@/lib/ai-writer.server');
+  const p = (available: boolean | null) => ({ name: 'iPhone', available }) as never;
+  it('no pasa el chat por preguntas normales de venta', () => {
+    for (const s of ['Hola', 'busco un celular bueno para fotos', 'cuánto vale el iPhone 15', 'tiene garantía?', 'qué métodos de pago reciben', 'está muy caro', 'sí, lo quiero', 'mañana paso a la tienda']) expect(mustHandOff(s, [p(true)]), s).toBe(null);
+  });
+  it('pasa el chat por pago, persona, reclamo, rebaja o un producto que no hay', () => {
+    expect(mustHandOff('cómo te pago', [])).toBe('pago');
+    expect(mustHandOff('eres un bot?', [])).toBe('persona');
+    expect(mustHandOff('no me prende', [])).toBe('reclamo');
+    expect(mustHandOff('me haces descuento', [])).toBe('negociacion');
+    expect(mustHandOff('tienen el S24?', [p(false)])).toBe('sin_inventario');
+    expect(mustHandOff('tienen el iPhone?', [p(false), p(true)])).toBe(null);
   });
 });
 
