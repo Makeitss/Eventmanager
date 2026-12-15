@@ -8,7 +8,7 @@ import { BridgeError, bridgeConfigured, bridgeFetch, bridgeLineId, type BridgeSt
 /** Qué decirle a quien administra cuando el puente dice que no. */
 function bridgeProblem(e: unknown, id: string) {
   const status = e instanceof BridgeError ? e.status : -1;
-  if (status === 0) return 'El puente no está configurado';
+  if (status === 0) return 'Faltan BRIDGE_URL o BRIDGE_API_KEY en la configuración segura del CRM.';
   if (status === 401 || status === 403) return 'La clave del puente no coincide: revisa BRIDGE_API_KEY en Lovable y en el servidor';
   if (status === 404) return `El servidor del puente no tiene la línea «${id}». Agrégala a LINES en su archivo .env`;
   return 'El puente no responde';

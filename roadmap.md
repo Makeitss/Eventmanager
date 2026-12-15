@@ -1,8 +1,9 @@
 # respondo · CRM ALVAGARA
 ## Solicitud actual
-- [x] Retirar el modo demostración y todas las conversaciones, clientes, mensajes y líneas ficticias.
-- [x] Conservar cuentas, roles, organización, ajustes, inventario y entrenamiento real de Respi.
-- [x] Permitir registrar líneas reales y comprobar el CRM vacío con los permisos intactos.
+- [x] Diagnosticar el botón «Vincular»: faltaban la dirección y las claves seguras del puente.
+- [x] Permitir abrir el diagnóstico de vinculación aunque falte configuración, sin cambiar permisos ni diseño.
+- [ ] Comprobar QR y recepción firmada de NICK: el puente está en línea, pero rechaza BRIDGE_API_KEY; falta actualizar esa clave.
+- [x] Pausar Respi en NICK durante la vinculación y las pruebas; el usuario debe escanear el QR desde su celular.
 - [ ] Publicar esta limpieza cuando se confirme la sincronización del commit externo 2d4efef, aún no disponible aquí.
 
 ## Desarrollo del CRM

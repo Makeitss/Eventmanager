@@ -29,7 +29,7 @@ export function Lines() {
       <h2>{l.display_name ?? 'Línea sin nombre'}</h2><p>{l.phone.length === 10 ? '+57' : '+'} {l.phone}</p>
       <dl><div><dt>Conexión</dt><dd>Puente de WhatsApp</dd></div><div><dt>Último latido</dt><dd>{l.last_heartbeat_at ? new Date(l.last_heartbeat_at).toLocaleString('es-CO', { timeZone: 'America/Bogota' }) : 'Sin datos'}</dd></div><div><dt>Enviados última hora</dt><dd>{l.heartbeat?.sent_last_hour ?? 0}</dd></div><div><dt>Código en el puente</dt><dd>{l.bridgeId || 'Sin código'}</dd></div></dl>
       {l.inBridge === false && <p className="line-warning" role="alert">El servidor del puente no tiene esta línea. En su archivo .env, agrega <code>{l.bridgeId}:{l.display_name?.split(/[\s·]+/)[0]}</code> a <code>LINES</code> y reinicia el puente.</p>}
-      <Button variant="outline" className="w-full" disabled={!data?.configured} onClick={() => setOpen({ id: l.id, name: l.display_name ?? 'Línea' })}><QrCode size={16}/>{l.status === 'online' ? 'Administrar' : 'Vincular'}</Button>
+      <Button variant="outline" className="w-full" disabled={!data} onClick={() => setOpen({ id: l.id, name: l.display_name ?? 'Línea' })}><QrCode size={16}/>{l.status === 'online' ? 'Administrar' : 'Vincular'}</Button>
       <LineSending key={`${l.id}-${l.send_enabled}-${l.send_rate_per_hour}`} line={{ id: l.id, name: l.display_name ?? 'Línea', enabled: l.send_enabled, perHour: l.send_rate_per_hour }} onSaved={() => void refetch()}/>
       <LineRespi id={l.id} name={l.display_name ?? 'Línea'}/>
     </article>)}</div>
