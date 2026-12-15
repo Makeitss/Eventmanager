@@ -1,0 +1,4 @@
+# src/lib
+
+- Lines are never hard-deleted: removeLine (team.server.ts) logs out and deletes the line on the bridge (POST /lines/:id/logout, then DELETE /lines/:id), then sets whatsapp_lines.deleted_at; it refuses if the bridge cannot confirm the logout, so WhatsApp is never left linked unseen. Every line listing and the ingest lookup filter deleted_at IS NULL.
+- A logout or deletion sets conversations.hidden_at (hideLineChats); only the inbox views pass inbox: true to hide those chats, so Clientes and Pipeline keep them. A message newer than hidden_at shows the chat again; synced history does not.

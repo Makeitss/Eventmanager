@@ -63,8 +63,6 @@ use the editor.
 - The analysis rules live in src/lib/analysis/rules.ts; never store the pairing QR in the database or log phone numbers or message text.
 - docs/PUESTA_EN_MARCHA.md lists the pending database messages and deployment order; keep it current.
 - A CRM line maps to a bridge line id via bridge_session_id, else the advisor's first name in lowercase. New lines get a unique bridge_session_id (freeBridgeId) and are created in the bridge with PUT /lines/:id (bridge 0.5.0+); a bridge failure never undoes the CRM line.
-- Lines are never hard-deleted: removeLine (team.server.ts) logs out and deletes the line on the bridge (POST /lines/:id/logout, then DELETE /lines/:id), then sets whatsapp_lines.deleted_at; it refuses if the bridge cannot confirm the logout, so WhatsApp is never left linked unseen. Every line listing and the ingest lookup filter deleted_at IS NULL.
-- A logout or deletion sets conversations.hidden_at (hideLineChats); only the inbox views pass inbox: true to hide those chats, so Clientes and Pipeline keep them. A message newer than hidden_at shows the chat again; synced history does not.
 - Manual sends pass typing: false so the bridge sends at once; only automatic Respi sends simulate typing.
 
 ## AI copilot
