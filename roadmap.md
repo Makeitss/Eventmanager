@@ -1,7 +1,7 @@
 # respondo · CRM ALVAGARA
 ## Solicitud actual
 - [x] Confirmar que existen BRIDGE_URL, BRIDGE_API_KEY y BRIDGE_HMAC_SECRET con los nombres exactos; sus valores permanecen ocultos.
-- [ ] Volver a publicar para cargar los secretos en el servidor publicado, sin cambiar código, puente ni conexión. Dirección indicada por el propietario: https://wa.132-145-209-138.sslip.io (sin barra final).
+- [x] Solicitar la republicación para cargar los secretos en el servidor publicado, sin cambiar código, puente ni conexión; despliegue programado, pendiente de comprobar en Líneas. Dirección indicada por el propietario: https://wa.132-145-209-138.sslip.io (sin barra final), valor guardado no verificable con el listado de Secrets.
 - [x] Diagnosticar el botón «Vincular»: faltaban la dirección y las claves seguras del puente.
 - [x] Permitir abrir el diagnóstico de vinculación aunque falte configuración, sin cambiar permisos ni diseño.
 - [ ] Comprobar QR y recepción firmada de NICK tras publicar: el propietario confirmó que el puente acepta su clave directamente.
