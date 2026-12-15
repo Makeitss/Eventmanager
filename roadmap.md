@@ -1,6 +1,6 @@
 # respondo · CRM ALVAGARA
 ## Solicitud actual
-- [ ] Limpiar los datos operativos y de prueba, conservando cuentas, roles, ajustes, inventario, entrenamiento, líneas y sus vinculaciones.
+- [x] Limpiar los datos operativos y de prueba, conservando cuentas, roles, ajustes, inventario, entrenamiento, líneas y sus vinculaciones.
 - [x] Bandeja del asesor sin encabezado, para que el chat ocupe toda la pantalla.
 - [x] Al cerrar la sesión de una línea, sus chats salen de la Bandeja y se conservan en Clientes.
 - [x] Botón «Eliminar línea» para el administrador: cierra la sesión y borra la línea en el puente.
