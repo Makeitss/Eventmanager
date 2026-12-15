@@ -3,7 +3,16 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { bridgeConfigured, bridgeFetch, bridgeLineId, type BridgeStatus } from './bridge.server';
+import { BridgeError, bridgeConfigured, bridgeFetch, bridgeLineId, type BridgeStatus } from './bridge.server';
+
+/** Qué decirle a quien administra cuando el puente dice que no. */
+function bridgeProblem(e: unknown, id: string) {
+  const status = e instanceof BridgeError ? e.status : -1;
+  if (status === 0) return 'El puente no está configurado';
+  if (status === 401 || status === 403) return 'La clave del puente no coincide: revisa BRIDGE_API_KEY en Lovable y en el servidor';
+  if (status === 404) return `El servidor del puente no tiene la línea «${id}». Agrégala a LINES en su archivo .env`;
+  return 'El puente no responde';
+}
 
 const lineInput = z.object({ lineId: z.string().uuid() });
 
@@ -13,12 +22,14 @@ export const getBridgeOverview = createServerFn({ method: 'GET' })
     const r = await context.supabase.from('whatsapp_lines').select('id,display_name,phone,status,send_enabled,send_rate_per_hour,last_heartbeat_at,heartbeat,bridge_session_id').order('display_name');
     if (r.error) throw new Error('No se pudieron leer las líneas');
     const configured = bridgeConfigured();
-    let reachable = false; let latencyMs: number | null = null;
+    let reachable = false; let latencyMs: number | null = null; let keyOk: boolean | null = null; let known: string[] | null = null;
     if (configured) {
       const t = Date.now();
       try { await bridgeFetch('/health'); reachable = true; latencyMs = Date.now() - t; } catch { reachable = false; }
+      // Con la clave: comprueba que coincide y qué líneas tiene el servidor.
+      if (reachable) try { known = (await bridgeFetch<{ id: string }[]>('/lines')).map((x) => x.id); keyOk = true; } catch (e) { keyOk = !(e instanceof BridgeError && (e.status === 401 || e.status === 403)); }
     }
-    return { configured, reachable, latencyMs, lines: r.data.map((l) => ({ ...l, heartbeat: (l.heartbeat ?? null) as { sent_last_hour?: number; last_event_at?: number | null } | null })) };
+    return { configured, reachable, latencyMs, keyOk, lines: r.data.map((l) => ({ ...l, bridgeId: bridgeLineId(l), inBridge: known ? known.includes(bridgeLineId(l)) : null, heartbeat: (l.heartbeat ?? null) as { sent_last_hour?: number; last_event_at?: number | null } | null })) };
   });
 
 async function resolveLine(supabase: SupabaseClient<Database>, lineId: string) {
@@ -42,7 +53,7 @@ export const getLineQr = createServerFn({ method: 'GET' })
       const qr = await bridgeFetch<{ status: BridgeStatus; qr: string | null }>(`/lines/${id}/qr`);
       return { status: qr.status, qr: qr.qr, error: null as string | null };
     } catch (e) {
-      return { status: 'offline' as BridgeStatus, qr: null, error: (e as Error).message === 'BRIDGE_NOT_CONFIGURED' ? 'El puente no está configurado' : 'El puente no responde' };
+      return { status: 'offline' as BridgeStatus, qr: null, error: bridgeProblem(e, id) };
     }
   });
 
@@ -53,5 +64,5 @@ export const runLineAction = createServerFn({ method: 'POST' })
     if (!(await isManager(context.supabase))) return { ok: false, error: 'Solo un administrador o supervisor puede vincular líneas.' };
     const id = await resolveLine(context.supabase, data.lineId);
     try { await bridgeFetch(`/lines/${id}/${data.action}`, 'POST'); return { ok: true, error: null as string | null }; }
-    catch (e) { return { ok: false, error: (e as Error).message === 'BRIDGE_NOT_CONFIGURED' ? 'El puente no está configurado' : 'El puente no responde' }; }
+    catch (e) { return { ok: false, error: bridgeProblem(e, id) }; }
   });

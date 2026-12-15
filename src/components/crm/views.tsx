@@ -27,12 +27,13 @@ export function Lines() {
     <div className="lines-grid">{lines.map((l) => <article className="line-card" key={l.id}>
       <div><span className="line-icon"><Smartphone size={24}/></span><span className={l.status === 'online' ? 'online-label' : 'offline-label'}>{statusLabel[l.status] ?? 'Sin vincular'}</span></div>
       <h2>{l.display_name ?? 'Línea sin nombre'}</h2><p>{l.phone.length === 10 ? '+57' : '+'} {l.phone}</p>
-      <dl><div><dt>Conexión</dt><dd>Puente de WhatsApp</dd></div><div><dt>Último latido</dt><dd>{l.last_heartbeat_at ? new Date(l.last_heartbeat_at).toLocaleString('es-CO', { timeZone: 'America/Bogota' }) : 'Sin datos'}</dd></div><div><dt>Enviados última hora</dt><dd>{l.heartbeat?.sent_last_hour ?? 0}</dd></div></dl>
+      <dl><div><dt>Conexión</dt><dd>Puente de WhatsApp</dd></div><div><dt>Último latido</dt><dd>{l.last_heartbeat_at ? new Date(l.last_heartbeat_at).toLocaleString('es-CO', { timeZone: 'America/Bogota' }) : 'Sin datos'}</dd></div><div><dt>Enviados última hora</dt><dd>{l.heartbeat?.sent_last_hour ?? 0}</dd></div><div><dt>Código en el puente</dt><dd>{l.bridgeId || 'Sin código'}</dd></div></dl>
+      {l.inBridge === false && <p className="line-warning" role="alert">El servidor del puente no tiene esta línea. En su archivo .env, agrega <code>{l.bridgeId}:{l.display_name?.split(/[\s·]+/)[0]}</code> a <code>LINES</code> y reinicia el puente.</p>}
       <Button variant="outline" className="w-full" disabled={!data?.configured} onClick={() => setOpen({ id: l.id, name: l.display_name ?? 'Línea' })}><QrCode size={16}/>{l.status === 'online' ? 'Administrar' : 'Vincular'}</Button>
       <LineSending key={`${l.id}-${l.send_enabled}-${l.send_rate_per_hour}`} line={{ id: l.id, name: l.display_name ?? 'Línea', enabled: l.send_enabled, perHour: l.send_rate_per_hour }} onSaved={() => void refetch()}/>
       <LineRespi id={l.id} name={l.display_name ?? 'Línea'}/>
     </article>)}</div>
-    <div className="system-status"><ShieldCheck size={19}/><span>{isError ? 'No se pudo leer el estado de las líneas.' : !data ? 'Consultando el puente…' : !data.configured ? 'Puente sin configurar · Faltan la dirección y las claves del servidor.' : data.reachable ? `Puente en línea · Latencia ${data.latencyMs} ms` : 'El puente no responde · Revisa que el servidor esté encendido.'}</span></div>
+    <div className="system-status"><ShieldCheck size={19}/><span>{isError ? 'No se pudo leer el estado de las líneas.' : !data ? 'Consultando el puente…' : !data.configured ? 'Puente sin configurar · Faltan la dirección y las claves del servidor.' : data.reachable && data.keyOk === false ? 'El puente responde, pero rechaza la clave · BRIDGE_API_KEY debe ser igual en Lovable y en el servidor.' : data.reachable ? `Puente en línea · Latencia ${data.latencyMs} ms` : 'El puente no responde · Revisa que el servidor esté encendido.'}</span></div>
     {open && <LinkDialog line={open} onClose={() => { setOpen(null); void refetch(); }}/>}
     {adding && <NewLineDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refetch(); }}/>}
   </main>;

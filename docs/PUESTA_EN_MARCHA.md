@@ -96,7 +96,7 @@ El puente tiene su propio tope, `MAX_SENDS_PER_HOUR` (40 si no lo cambias). Siem
 
 ## 7. Pasar a las líneas reales
 
-La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada línea real desde **Líneas → Agregar línea**, ajusta `LINES` en el puente y vincula una línea a la vez. El código de cada línea debe ser el primer nombre, en minúsculas y sin tildes, de la línea en el CRM.
+La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada línea real desde **Líneas → Agregar línea**, ajusta `LINES` en el puente y vincula una línea a la vez. El código de cada línea debe ser el primer nombre, en minúsculas y sin tildes, de la línea en el CRM: cada tarjeta de **Líneas** lo muestra como «Código en el puente» y avisa si el servidor no lo tiene.
 
 ## 8. Ajustes del día a día
 
@@ -116,6 +116,8 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 | «Las claves de IA guardadas ya no se pueden leer» | Cambió la clave de servicio: escríbelas otra vez |
 | El puente registra `status 401` | `BRIDGE_HMAC_SECRET` no es igual en los dos lados |
 | El puente registra `status 404` | El código de `LINES` no coincide con ninguna línea, o `CRM_BASE_URL` está mal |
+| Una línea dice «El servidor del puente no tiene esta línea» | Agrega a `LINES` el código que muestra la tarjeta («Código en el puente») y reinicia el puente |
+| Líneas dice «rechaza la clave» | `BRIDGE_API_KEY` no es igual en Lovable y en el servidor |
 | Los mensajes tardan unos 15 segundos en aparecer | Falta la última línea del paso 1 (tiempo real) o se cortó la conexión |
 | Un mensaje queda en «Enviando» | El puente no contestó. Se resuelve solo en unos minutos: «enviado» o «No enviado». No lo repitas antes |
 
