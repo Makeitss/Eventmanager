@@ -6,6 +6,7 @@ import type { Database } from '@/integrations/supabase/types';
 import { TYPE_LABEL } from './analysis/rules';
 import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AloneSettings, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice, type SignedAdvice } from './ai';
 import { adviceProof } from './advice-proof.server';
+import { isCase, MEDIA_CASE, type CaseKey } from './handoff';
 import { AiError, testKey } from './ai-providers.server';
 import { advise, investigate, decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
 import { listProducts } from './inventory.server';
@@ -210,7 +211,7 @@ export async function latestMessage(db: Client, conversationId: string) {
   return r.data?.[0]?.id ?? null;
 }
 
-async function readChat(db: Client, conversationId: string) {
+export async function readChat(db: Client, conversationId: string) {
   const c = await db.from('conversations').select('id,org_id,line_id,assigned_to,stage,models,products,contacts(display_name,phone,cities,do_not_contact),whatsapp_lines(advisor_id)').eq('id', conversationId).single();
   check(c.error);
   const chat = c.data!;
@@ -227,7 +228,8 @@ async function readChat(db: Client, conversationId: string) {
   return { chat, rows, turns, advisor, customer };
 }
 
-export interface Drafted { id: string; needsHuman: boolean; reason: string; blocked: boolean; doNotContact: boolean }
+/** caseKey: el caso de la guía de traspasos, cuando Respi atiende sola y hace falta una persona. */
+export interface Drafted { id: string; needsHuman: boolean; reason: string; blocked: boolean; doNotContact: boolean; caseKey?: CaseKey }
 /**
  * Redacta y guarda el borrador de un chat. `countdown`: segundos para enviarse solo, o null si espera a una persona.
  * `sendAt` (ms) manda sobre `countdown`. `alone`: Respi atiende el chat sin un asesor detrás.
@@ -242,14 +244,15 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   const unread = rows.slice(0, Math.max(0, rows.findIndex((x) => x.from_me) === -1 ? rows.length : rows.findIndex((x) => x.from_me)));
   const media = unread.find((x) => !x.body);
   const base = { org_id: chat.org_id, conversation_id: conversationId, line_id: chat.line_id, advisor_id: advisor, trigger_message_id: rows[0]!.id, countdown_seconds: o.countdown ?? 300 };
-  const blocked = async (reason: string, guidance: object = {}, doNotContact = false): Promise<Drafted> => {
+  const blocked = async (reason: string, guidance: object = {}, doNotContact = false, caseKey?: CaseKey): Promise<Drafted> => {
     check((await db.from('ai_drafts').update({ status: 'stale', resolved_at: new Date().toISOString() }).eq('conversation_id', conversationId).in('status', ['pending', 'editing', 'blocked'])).error);
     const r = await db.from('ai_drafts').insert({ ...base, body: '', status: 'blocked', needs_human: true, block_reason: reason, guidance: { ...guidance }, scheduled_send_at: NEVER }).select('id').single();
     check(r.error);
-    return { id: r.data!.id, needsHuman: true, reason, blocked: true, doNotContact };
+    return { id: r.data!.id, needsHuman: true, reason, blocked: true, doNotContact, ...(caseKey ? { caseKey } : {}) };
   };
   if (chat.contacts?.do_not_contact) { if (o.userId) throw new AiError('Este cliente pidió no ser contactado.'); return blocked('Este cliente pidió no ser contactado.', {}, true); }
-  if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`, { siguiente_mejor_accion: 'Ábrelo en el WhatsApp de la línea. Si me cuentas qué dice con «Pedir consejo», te ayudo a responderle.' });
+  // Una nota de voz, una llamada o un archivo: según la guía, lo atiende una persona.
+  if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`, { siguiente_mejor_accion: media.type === 'call_log' ? 'Devuélvele la llamada.' : 'Ábrelo en el WhatsApp de la línea. Si me cuentas qué dice con «Pedir consejo», te ayudo a responderle.' }, false, MEDIA_CASE[media.type] ?? 'archivos');
   // Sola, cada línea puede tener su propia clave de Groq: así las consultas se reparten.
   const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await listProducts(db, chat.org_id), o.alone === true, chat.line_id);
   if ((await latestMessage(db, conversationId)) !== rows[0]!.id) { if (o.userId) throw new AiError('Llegó un mensaje nuevo mientras se redactaba. Pide el borrador otra vez.'); return null; }
@@ -263,7 +266,7 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   }).select('id').single();
   if (r.error?.code === '23505') { if (o.userId) throw new AiError('Otra persona acaba de pedir un borrador para este chat.'); return null; }
   check(r.error);
-  return { id: r.data!.id, needsHuman: result.needsHuman, reason: result.reason, blocked: false, doNotContact: false };
+  return { id: r.data!.id, needsHuman: result.needsHuman, reason: result.reason, blocked: false, doNotContact: false, ...(isCase(result.caseKey) ? { caseKey: result.caseKey } : {}) };
 }
 
 async function visibleChat(s: Session, conversationId: string) {

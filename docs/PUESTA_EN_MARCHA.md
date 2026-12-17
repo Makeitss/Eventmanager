@@ -101,7 +101,7 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 ### Respi atiende sola (opcional)
 
 1. En **Equipo**, crea la cuenta de Respi y asígnale su línea. En **Líneas**, crea y vincula esa línea con los envíos activados.
-2. En **Entrenamiento IA → General**, abre «Respi atiende sola», elige la cuenta de Respi, marca las líneas que atiende y, en cada una, el asesor que recibe sus chats. Guarda y enciéndelo. Respi y ese asesor quedan como miembros de la línea, y los chats sin dueño de esa línea pasan a Respi.
+2. En **Entrenamiento IA → General**, abre «Respi atiende sola», elige la cuenta de Respi, marca las líneas que atiende y, en cada una, el asesor que recibe sus chats. Guarda y enciéndelo. Respi y ese asesor quedan como miembros de la línea, y los chats sin dueño de esa línea pasan a Respi. En «Quién recibe cada tipo de caso» elige el supervisor, el servicio técnico y la gerente comercial (si no, esos casos van al asesor de la línea). Cuando Respi pasa un chat, deja en Notas un resumen «Traspaso de Respi» y un seguimiento de 5 minutos (urgente) o 15 (normal).
    - Opcional: en cada línea, una **clave de Groq** propia para repartir las consultas. Si no tiene, usa la de la cuenta de Respi o la general.
    - En la Bandeja, el asesor ve lo que atiende Respi en la pestaña **Respi**, y lo que Respi le pasó en **Mías**.
 3. Copia los textos de [ENTRENAMIENTO_RESPI.md](ENTRENAMIENTO_RESPI.md) y pruébalos en el probador de la pestaña de Respi.

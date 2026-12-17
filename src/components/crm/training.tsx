@@ -102,14 +102,24 @@ function AloneMode({ data, save }: Omit<Part, 'who'>) {
         </div>; })}
         {!form.lines.length && form.handoffTo && <p className="training-help">Ahora atiende todas las líneas de {name(form.advisorId) || 'Respi'} y pasa los chats a {name(form.handoffTo)}. Elige las líneas para que cada una pase sus chats a su propio asesor.</p>}
       </div>
+      <div className="alone-lines">
+        <strong>Quién recibe cada tipo de caso</strong>
+        <p className="training-help">Según la guía de traspasos. Si no eliges a nadie, lo recibe el asesor de la línea.</p>
+        {ROLES.map(([role, label, help]) => <label key={role}>{label}<select disabled={edit || !form.advisorId} value={form.roles[role] ?? ''} onChange={(e) => setForm({ ...form, roles: { ...form.roles, [role]: e.target.value || null } })}><option value="">El asesor de la línea</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select><small className="training-help">{help}</small></label>)}
+      </div>
       <div className="auto-row"><label>Responde entre <input type="number" min={15} max={600} disabled={edit} value={form.minSeconds || ''} onChange={(e) => setForm({ ...form, minSeconds: Number(e.target.value) })}/> y <input type="number" min={15} max={900} disabled={edit} value={form.maxSeconds || ''} onChange={(e) => setForm({ ...form, maxSeconds: Number(e.target.value) })}/> segundos</label></div>
-      <label className="training-field"><span>Mensaje al pasar el chat<em>{form.message.length} / 300</em></span><textarea rows={2} maxLength={300} disabled={edit} placeholder="Si lo dejas vacío, no le escribe nada al cliente" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}/></label>
+      <label className="training-field"><span>Mensaje de espera general<em>{form.message.length} / 300</em></span><textarea rows={2} maxLength={300} disabled={edit} placeholder="Por ejemplo: Dame un momento y te confirmo." value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}/></label>
       {dirty && <div className="training-save"><Button disabled={busy} onClick={() => void submit({ ...form, enabled: data.alone.enabled })}>Guardar</Button></div>}
     </div>
-    <p className="training-help">Los chats que atiende Respi salen en la pestaña «Respi» de la Bandeja del asesor de esa línea. Cuando Respi pasa un chat (pago, persona, reclamo, descuento, un equipo que no hay o un dato que no tiene), el chat queda a nombre de ese asesor y le aparece en «Mías», con el borrador y una nota con el motivo. La clave de Groq de una línea reparte las consultas: si no tiene, usa la de la cuenta de Respi o la general.</p>
+    <p className="training-help">Los chats que atiende Respi salen en la pestaña «Respi» de la Bandeja del asesor de esa línea. Cuando Respi pasa un chat según la guía de traspasos, le envía al cliente el mensaje de espera de ese caso y deja de escribir. El chat queda a nombre de quien lo recibe y le aparece en «Mías», con un resumen de la conversación, un seguimiento urgente (5 minutos) o normal (15 minutos) y el borrador de Respi. El mensaje de espera general se usa en los casos que la guía no da uno propio; si pregunta si es un bot, no le escribe nada. La clave de Groq de una línea reparte las consultas: si no tiene, usa la de la cuenta de Respi o la general.</p>
     <Dialog open={asking} onOpenChange={setAsking}><DialogContent><DialogHeader><DialogTitle>Respi atenderá sola</DialogTitle><DialogDescription>Respi les escribirá a los clientes de {lineNames ? `las líneas ${lineNames}` : 'las líneas de la cuenta elegida'} sin que una persona lea antes, entre {form.minSeconds} y {form.maxSeconds} segundos después de cada mensaje. Lo que no pueda resolver pasará al asesor de cada línea. Los chats de esas líneas que no son de nadie quedarán a nombre de Respi.</DialogDescription></DialogHeader><DialogFooter className="gap-2"><Button variant="outline" onClick={() => setAsking(false)}>Cancelar</Button><Button onClick={() => { setAsking(false); void submit({ ...form, enabled: true }); }}>Encender</Button></DialogFooter></DialogContent></Dialog>
   </Section>;
 }
+const ROLES: ['supervisor' | 'tecnico' | 'comercial', string, string][] = [
+  ['supervisor', 'Supervisor', 'Insultos, acusaciones de estafa, denuncias, abogado o policía, posible fraude, devoluciones, cambios, cobros y cuando piden al gerente.'],
+  ['tecnico', 'Servicio técnico', 'Fallas del equipo y garantías de algo que ya compraron.'],
+  ['comercial', 'Gerente comercial', 'Mayoristas, empresas, cotizaciones formales y facturación a NIT.'],
+];
 /** Clave de Groq propia de una línea de Respi. Se comprueba antes de guardarla y nunca se vuelve a mostrar. */
 function LineKey({ line, canSet, save }: { line: TrainingData['lines'][number]; canSet: boolean; save: Save }) {
   const request = useServerFn(saveRespiLineKey); const [key, setKey] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);

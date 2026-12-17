@@ -58,33 +58,30 @@ export type AutoSettings = z.infer<typeof autoInput>;
  * `handoffTo` sin `lines` es la forma anterior: todas las líneas de Respi, con una sola persona.
  */
 export const aloneLine = z.object({ lineId: id, handoffTo: id });
+/** Quién recibe los traspasos que la guía no manda al asesor de la línea. null: los recibe el asesor de la línea. */
+export const aloneRoles = z.object({ supervisor: id.nullable(), tecnico: id.nullable(), comercial: id.nullable() });
+export const NO_ROLES = { supervisor: null, tecnico: null, comercial: null };
 export type AloneLine = z.infer<typeof aloneLine>;
 export const aloneInput = z.object({
-  enabled: z.boolean(), advisorId: id.nullable(), handoffTo: id.nullable(), lines: z.array(aloneLine).max(30).default([]),
+  enabled: z.boolean(), advisorId: id.nullable(), handoffTo: id.nullable(), lines: z.array(aloneLine).max(30).default([]), roles: aloneRoles.default(NO_ROLES),
   minSeconds: z.number().int().min(15, 'La demora mínima es de 15 segundos').max(600), maxSeconds: z.number().int().min(15).max(900, 'La demora máxima es de 15 minutos'),
   message: z.string().trim().max(300, 'El mensaje puede tener hasta 300 caracteres'),
 }).refine((a) => a.maxSeconds >= a.minSeconds, 'La demora máxima debe ser mayor que la mínima')
   .refine((a) => new Set(a.lines.map((l) => l.lineId)).size === a.lines.length, 'Cada línea va una sola vez')
   .refine((a) => !a.enabled || (!!a.advisorId && (a.lines.length > 0 || !!a.handoffTo)), 'Elige la cuenta de Respi y al menos una línea con su asesor')
-  .refine((a) => !a.advisorId || (a.handoffTo !== a.advisorId && a.lines.every((l) => l.handoffTo !== a.advisorId)), 'Los chats deben pasar a una persona distinta de Respi');
+  .refine((a) => !a.advisorId || (a.handoffTo !== a.advisorId && a.lines.every((l) => l.handoffTo !== a.advisorId) && Object.values(a.roles).every((r) => r !== a.advisorId)), 'Los chats deben pasar a una persona distinta de Respi');
 export type AloneSettings = z.infer<typeof aloneInput>;
-export const ALONE_DEFAULT: AloneSettings = { enabled: false, advisorId: null, handoffTo: null, lines: [], minSeconds: 30, maxSeconds: 90, message: 'Dame un momentico y ya te confirmo 🙌' };
+export const ALONE_DEFAULT: AloneSettings = { enabled: false, advisorId: null, handoffTo: null, lines: [], roles: NO_ROLES, minSeconds: 30, maxSeconds: 90, message: 'Dame un momentico y ya te confirmo 🙌' };
 /** Clave de Groq propia de una línea de Respi, para repartir las consultas. null la quita. */
 export const lineKeyInput = z.object({ lineId: id, key: z.string().trim().min(20, 'La clave está incompleta').max(300).nullable() });
 /** El cliente pide a una persona o pregunta si habla con una máquina: no se le responde como si nada. */
 export const HUMAN_ASK = /\b(?:(?:eres|es|sos|habl(?:o|ando) con|me responde|me contesta) (?:un |una |el |la )?(?:bot|robot|chatbot|m[aá]quina|ia\b|inteligencia artificial|contestadora|programa)|chatbot|respuesta autom[aá]tica|persona real|eres (?:real|humano|humana|una persona)|hablar con (?:alguien|una persona|un humano|un asesor|un vendedor|el due[ñn]o|el encargado)|me atiende (?:una persona|alguien|un humano))/i;
-/** Sola, Respi pasa el chat solo cuando el cliente ya va a pagar o pide cuotas, crédito o separar. Preguntar qué medios reciben no cuenta. */
-export const PAY_NOW = /\b(?:c[oó]mo (?:te |les |le )?(?:pago|pagar|cancelo|consigno|transfiero)|a (?:qu[eé]|cu[aá]l) cuenta|n[uú]mero de (?:la )?cuenta|datos (?:para|de) (?:pago|pagar|consignar|transferir|la cuenta)|link de pago|p[aá]s(?:a|e)me (?:la cuenta|el link|los datos)|ya (?:te |les )?(?:pagu[eé]|consign[eé]|transfer[ií]|envi[eé] el (?:pago|comprobante))|comprobante|soporte de pago|a cuotas|en cuotas|(?<!tarjeta de )cr[eé]dito|financ|addi\b|sistecr[eé]dito|separ(?:ar|o|alo|[aá]rmelo)|apart(?:ar|o|alo|[aá]rmelo)|abono|anticipo)/i;
-/** Reclamos de algo ya comprado. Preguntar si un producto tiene garantía no cuenta. */
-export const COMPLAINT = /reclam|devoluci|devolver(?:lo|la)?\b|devuelv|reembols|demand|estaf|denunci|robad|defectu|no (?:me )?(?:prende|enciende|funciona|sirve|carga)\b|se (?:me )?da[ñn][oó]|lleg[oó] da[ñn]ad|se (?:me )?(?:rompi[oó]|apag[oó])|cancelar (?:el|mi) (?:pedido|compra)|abogad|superintendencia/i;
-/** Pide rebaja o propone un precio: solo una persona puede aceptarlo. */
-export const DISCOUNT = /(?:descuento|rebaja|reb[aá]ja(?:me|lo)|me (?:lo |la )?(?:dej(?:as|a|an)) (?:en|a)\b|precio (?:final|especial)|negociable|[uú]ltimo precio|me hac(?:e|es|en) (?:un |una )?(?:descuento|rebaja|precio))/i;
 export const discardInput = z.object({ draftId: id, reason: text(300).default('') });
 
 export type KnowledgeInput = z.infer<typeof knowledgeInput>;
 export type ExampleInput = z.infer<typeof exampleInput>;
 /** Siempre trae un texto. Si falta un dato, `needsHuman` es true y `reason` dice qué confirmar: nunca sale solo. */
-export interface Reply { reply: string; silent: boolean; needsHuman: boolean; reason: string; nextStep: string; missing: string[]; sources: string[]; /** Solo en el probador de la cuenta de Respi: a quién pasaría el chat. */ handoff?: string }
+export interface Reply { reply: string; silent: boolean; needsHuman: boolean; reason: string; nextStep: string; missing: string[]; sources: string[]; /** Solo en el probador de la cuenta de Respi: a quién pasaría el chat. */ handoff?: string; /** Respi sola: el caso de la guía de traspasos (src/lib/handoff.ts). */ caseKey?: string }
 export interface TrainingProfile extends Behaviour { id: string; advisorId: string | null; keys: Record<Provider, boolean> }
 export interface TrainingData {
   canSetKey: boolean;

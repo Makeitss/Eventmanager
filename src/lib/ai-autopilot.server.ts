@@ -50,7 +50,8 @@ export interface Ctx { line: IngestLine; lineAdvisor: string | null; respiLine: 
  * quien recibe los chats. Si se le pasó al asesor de la línea u otra persona lo tomó, Respi vuelve a ser su copiloto.
  */
 export const isAlone = (ctx: Ctx, assignedTo: string | null): ctx is Ctx & { solo: Alone; handoffTo: string } => !!ctx.solo && ctx.respiLine && !!ctx.handoffTo
-  && (assignedTo === ctx.solo.advisorId || assignedTo === null || (assignedTo === ctx.lineAdvisor && ctx.lineAdvisor !== ctx.handoffTo));
+  // Con líneas elegidas, los chats nacen a nombre de Respi: lo que tenga otra persona, aunque sea el dueño, ya es suyo.
+  && (assignedTo === ctx.solo.advisorId || assignedTo === null || (!ctx.solo.lines.length && assignedTo === ctx.lineAdvisor && ctx.lineAdvisor !== ctx.handoffTo));
 
 /** Envía lo que venció. Se vuelve a comprobar todo: entre el borrador y el envío pueden pasar varios minutos. */
 async function sendDue(db: Client, ctx: Ctx, now: number) {
@@ -73,7 +74,7 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
     if (!alone && !ctx.auto) { await hold(); continue; }
     // Sola, lo que no puede salir no espera a nadie: pasa a la persona elegida.
     const handing = pendingOf(draft.guidance);
-    const stop = async (reason: string) => { await hold(); if (alone) await handOff(db, chat.data!, ctx.solo!, ctx.handoffTo!, { ...(handing ?? { borrador: draft.body }), motivo: handing ? handing.motivo : reason }); };
+    const stop = async (reason: string) => { await hold(); if (alone) await handOff(db, chat.data!, ctx.solo!, handing?.para ?? ctx.handoffTo!, handing ?? { borrador: draft.body, motivo: reason, caso: 'sistema' }); };
     if (draft.needs_human || chat.data!.ai_mode === 'off') { await hold(); continue; }
     if (late) { await stop('La respuesta se atrasó más de 15 minutos.'); continue; }
     if ((streak === -1 ? mine.length : streak) >= (alone ? MAX_ALONE : MAX_IN_A_ROW)) { await stop(`Ya respondió ${MAX_ALONE} veces seguidas sin una persona.`); continue; }
@@ -88,7 +89,7 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
     const r = await deliver(db, db, null, draft, draft.body, 'auto_sent');
     if (!r.ok) console.error(`[ia] El envío automático no salió: ${'unknown' in r && r.unknown ? 'sin confirmación' : 'rechazado'}`);
     // Era el aviso de traspaso: ahora el chat pasa a la persona elegida, salga o no el aviso.
-    if (handing && alone && (r.ok || ('unknown' in r && r.unknown))) await handOff(db, chat.data!, ctx.solo!, ctx.handoffTo!, handing);
+    if (handing && alone && (r.ok || ('unknown' in r && r.unknown))) await handOff(db, chat.data!, ctx.solo!, handing.para ?? ctx.handoffTo!, handing);
     else if (handing && alone) await stop(handing.motivo);
   }
 }
@@ -113,14 +114,14 @@ async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, busi
         if (chat.assigned_to !== ctx.solo.advisorId) { await takeForRespi(db, id, ctx.solo.advisorId, chat.assigned_to); chat.assigned_to = ctx.solo.advisorId; }
         const at = sendTime(ctx.solo, Date.parse(chat.last_t!), Date.now());
         const d = await draftFor(db, id, { userId: null, instruction: '', countdown: null, sendAt: at, alone: true, respi: ctx.solo.advisorId });
-        if (d && d.needsHuman && !d.doNotContact) await planHandOff(db, chat, ctx.solo, ctx.handoffTo, d.id, d.reason || 'Hace falta una persona.', at);
+        if (d && d.needsHuman && !d.doNotContact) await planHandOff(db, chat, ctx.solo, ctx.handoffTo, d.id, d.reason || 'Hace falta una persona.', at, d.caseKey ?? 'sistema');
       } else await draftFor(db, id, { userId: null, instruction: '', countdown: wait });
       written = true;
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
       console.error(`[ia] Sin borrador automático: ${error.message}`);
       // Sola, si la IA sigue sin responder y el cliente ya esperó demasiado, el chat pasa a una persona.
-      if (isAlone(ctx, chat.assigned_to) && now - Date.parse(chat.last_t!) > LATE) await handOff(db, chat, ctx.solo, ctx.handoffTo, { motivo: 'Respi no pudo responder a tiempo porque la IA no está disponible.', borrador: '' });
+      if (isAlone(ctx, chat.assigned_to) && now - Date.parse(chat.last_t!) > LATE) await handOff(db, chat, ctx.solo, ctx.handoffTo, { motivo: 'Respi no pudo responder a tiempo porque la IA no está disponible.', borrador: '', caso: 'sistema' });
       return { more: false }; // Se reintenta en el próximo pulso.
     }
   }

@@ -128,14 +128,16 @@ export async function assign(s: Session, input: AssignInput) {
  * Traspaso hecho por el sistema, sin una persona que lo pida: «Respi atiende solo» le pasa el chat a alguien del equipo.
  * Quien lo recibe debe ver la línea, si no, no podría escribir: se le agrega a ella.
  */
-export async function handOverBySystem(db: Client, chat: { id: string; org_id: string; line_id: string; contact_id: string | null }, from: string | null, to: string, author: string, note: string) {
+/** raw: la nota va tal cual (el resumen del traspaso). task: un seguimiento para quien recibe el chat, con la prioridad del traspaso. */
+export async function handOverBySystem(db: Client, chat: { id: string; org_id: string; line_id: string; contact_id: string | null }, from: string | null, to: string, author: string, note: string, extra: { raw?: boolean; task?: { title: string; dueAt: string } } = {}) {
   const person = await db.from('profiles').select('id,full_name').eq('id', to).eq('org_id', chat.org_id).eq('active', true).maybeSingle();
   check(person.error);
   if (!person.data) throw new CommerceError('La persona que recibe los chats ya no está activa en el equipo.');
   check((await db.from('conversations').update({ assigned_to: to }).eq('id', chat.id)).error);
   check((await db.from('line_members').upsert({ line_id: chat.line_id, user_id: to }, { onConflict: 'line_id,user_id' })).error);
   if (from) check((await db.from('tasks').update({ assigned_to: to }).eq('conversation_id', chat.id).eq('assigned_to', from).eq('done', false)).error);
-  check((await db.from('notes').insert({ conversation_id: chat.id, contact_id: chat.contact_id, author_id: author, body: `Chat asignado a ${person.data.full_name}: ${note}` })).error);
+  check((await db.from('notes').insert({ conversation_id: chat.id, contact_id: chat.contact_id, author_id: author, body: extra.raw ? note : `Chat asignado a ${person.data.full_name}: ${note}` })).error);
+  if (extra.task) check((await db.from('tasks').insert({ org_id: chat.org_id, assigned_to: to, conversation_id: chat.id, contact_id: chat.contact_id, title: extra.task.title.slice(0, 200), due_at: extra.task.dueAt })).error);
   const r = await db.from('audit_log').insert({ org_id: chat.org_id, user_id: author, action: 'chat_handed_off', entity: 'conversations', entity_id: chat.id, meta: { from, to } });
   if (r.error) console.error(`[comercial] No se registró la auditoría: ${r.error.message}`);
   return person.data.full_name;

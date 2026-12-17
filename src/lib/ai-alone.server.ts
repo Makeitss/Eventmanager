@@ -4,6 +4,9 @@ import type { Json } from '@/integrations/supabase/types';
 import { ALONE_DEFAULT, aloneInput, type AloneSettings } from './ai';
 import { AiError } from './ai-providers.server';
 import { handOverBySystem } from './commerce.server';
+import { CASES, isCase, waitMessage, type CaseKey } from './handoff';
+import { inBusinessHours } from './analysis/rules';
+import { loadConfig } from './ingest.server';
 import type { Session } from './ai.server';
 
 type Client = Session['admin'];
@@ -46,7 +49,7 @@ export async function respiOf(db: Client, org: string, lineId: string): Promise<
 }
 
 export async function saveAlone(s: Session, org: string, input: AloneSettings) {
-  const people = [...new Set([input.advisorId, input.handoffTo, ...input.lines.map((l) => l.handoffTo)].filter((x): x is string => !!x))];
+  const people = [...new Set([input.advisorId, input.handoffTo, ...input.lines.map((l) => l.handoffTo), ...Object.values(input.roles)].filter((x): x is string => !!x))];
   if (input.enabled) {
     const found = await s.admin.from('profiles').select('id').eq('org_id', org).eq('active', true).in('id', people);
     check(found.error);
@@ -57,7 +60,7 @@ export async function saveAlone(s: Session, org: string, input: AloneSettings) {
   if (input.lines.length && (lines.data ?? []).length !== input.lines.length) throw new AiError('Una de las líneas elegidas ya no existe.');
   const r = await s.admin.from('org_settings').select('ai').eq('org_id', org).single();
   check(r.error);
-  check((await s.admin.from('org_settings').update({ ai: { ...object(r.data!.ai), alone: { ...input, lines: input.lines.map((l) => ({ ...l })) } } }).eq('org_id', org)).error);
+  check((await s.admin.from('org_settings').update({ ai: { ...object(r.data!.ai), alone: { ...input, lines: input.lines.map((l) => ({ ...l })), roles: { ...input.roles } } } }).eq('org_id', org)).error);
   if (input.enabled && input.lines.length) {
     // Respi y quien recibe los chats tienen que ver la línea para poder escribir en ella.
     const members = input.lines.flatMap((l) => [{ line_id: l.lineId, user_id: input.advisorId! }, { line_id: l.lineId, user_id: l.handoffTo }]);
@@ -77,7 +80,7 @@ export async function saveAlone(s: Session, org: string, input: AloneSettings) {
     const ids = [...new Set([...(owned.data ?? []).map((l) => l.id), ...(member.data ?? []).map((m) => m.line_id)])];
     if (ids.length) check((await s.admin.from('line_members').upsert(ids.map((id) => ({ line_id: id, user_id: input.handoffTo! })), { onConflict: 'line_id,user_id' })).error);
   }
-  const a = await s.admin.from('audit_log').insert({ org_id: org, user_id: s.userId, action: input.enabled ? 'ai_alone_on' : 'ai_alone_off', entity: 'ai', entity_id: org, meta: { advisor: input.advisorId, lines: input.lines.length, min: input.minSeconds, max: input.maxSeconds } });
+  const a = await s.admin.from('audit_log').insert({ org_id: org, user_id: s.userId, action: input.enabled ? 'ai_alone_on' : 'ai_alone_off', entity: 'ai', entity_id: org, meta: { advisor: input.advisorId, lines: input.lines.length, roles: input.roles, min: input.minSeconds, max: input.maxSeconds } });
   if (a.error) console.error(`[ia] No se registró la auditoría: ${a.error.message}`);
   return null;
 }
@@ -90,27 +93,70 @@ export function sendTime(a: AloneSettings, lastCustomerAt: number, now: number, 
 }
 
 interface Chat { id: string; org_id: string; line_id: string; contact_id: string | null; assigned_to: string | null }
-/** Lo que necesita la persona que recibe el chat. Viaja en el borrador del aviso hasta que sale. */
-export interface Pending { motivo: string; borrador: string; consejo?: string }
-export const pendingOf = (guidance: Json | null): Pending | null => { const p = object(guidance ?? undefined)['traspaso']; const o = object(p as Json); return typeof o['motivo'] === 'string' ? { motivo: o['motivo'], borrador: typeof o['borrador'] === 'string' ? o['borrador'] : '', ...(typeof o['consejo'] === 'string' ? { consejo: o['consejo'] } : {}) } : null; };
+/** Lo que necesita la persona que recibe el chat. Viaja en el borrador del aviso hasta que sale. caso: de la guía; para: quien lo recibe. */
+export interface Pending { motivo: string; borrador: string; consejo?: string; caso?: CaseKey; para?: string }
+export const pendingOf = (guidance: Json | null): Pending | null => {
+  const o = object(object(guidance ?? undefined)['traspaso'] as Json);
+  if (typeof o['motivo'] !== 'string') return null;
+  return { motivo: o['motivo'], borrador: typeof o['borrador'] === 'string' ? o['borrador'] : '', ...(typeof o['consejo'] === 'string' ? { consejo: o['consejo'] } : {}), ...(isCase(o['caso']) ? { caso: o['caso'] } : {}), ...(typeof o['para'] === 'string' ? { para: o['para'] } : {}) };
+};
+
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/**
+ * Quién recibe el chat según la guía: el supervisor, el servicio técnico o la gerente comercial si están elegidos,
+ * el asesor que el cliente pidió por su nombre, o si no, el asesor de la línea.
+ */
+export async function recipientFor(db: Client, a: On, lineHandoff: string, caseKey: CaseKey, chat: { id: string; org_id: string }) {
+  const role = CASES[caseKey].to;
+  if (role === 'supervisor' || role === 'tecnico' || role === 'comercial') return a.roles[role] ?? lineHandoff;
+  if (role !== 'nombrado') return lineHandoff;
+  const [people, said] = await Promise.all([
+    db.from('profiles').select('id,full_name').eq('org_id', chat.org_id).eq('active', true),
+    db.from('messages').select('body').eq('conversation_id', chat.id).eq('from_me', false).order('t', { ascending: false }).limit(3),
+  ]);
+  check(people.error ?? said.error);
+  const text = ` ${plain((said.data ?? []).map((m) => m.body ?? '').join(' '))} `;
+  const named = (people.data ?? []).find((p) => { const first = plain(p.full_name.split(/\s+/)[0] ?? ''); return p.id !== a.advisorId && first.length >= 3 && new RegExp(`[^a-z]${first}[^a-z]`).test(text); });
+  return named?.id ?? lineHandoff;
+}
+const ROLE_LABEL = { asesor: 'asesor de la línea', supervisor: 'supervisor', tecnico: 'servicio técnico', comercial: 'gerente comercial', nombrado: 'asesor que pidió el cliente' } as const;
 
 /**
- * Respi decidió pasar el chat. Para que parezca una persona, el aviso al cliente sale con la misma demora que una respuesta:
- * el borrador se convierte en ese aviso y el traspaso se hace cuando sale (sendDue). Sin aviso, pasa enseguida.
+ * Respi decidió pasar el chat. El mensaje de espera es el que la guía da para ese caso (fuera de horario, uno que lo dice),
+ * y sale con la misma demora que una respuesta: el borrador se convierte en ese mensaje y el traspaso se hace cuando sale (sendDue).
+ * Sin mensaje (pregunta si es un bot, o el administrador lo dejó vacío), pasa enseguida.
  */
-export async function planHandOff(db: Client, chat: Chat, a: On, to: string, draftId: string, reason: string, sendAt: number) {
-  const d = await db.from('ai_drafts').select('body,guidance').eq('id', draftId).single();
+export async function planHandOff(db: Client, chat: Chat, a: On, lineHandoff: string, draftId: string, reason: string, sendAt: number, caseKey: CaseKey = 'sistema') {
+  const [d, config, to] = await Promise.all([db.from('ai_drafts').select('body,guidance').eq('id', draftId).single(), loadConfig(db, chat.org_id), recipientFor(db, a, lineHandoff, caseKey, chat)]);
   check(d.error);
   const tip = object(d.data!.guidance ?? undefined)['siguiente_mejor_accion'];
-  const pending: Pending = { motivo: reason, borrador: d.data!.body ?? '', ...(typeof tip === 'string' && tip ? { consejo: tip } : {}) };
-  if (!a.message) return handOff(db, chat, a, to, pending);
-  check((await db.from('ai_drafts').update({ status: 'pending', body: a.message, needs_human: false, block_reason: null, guidance: { traspaso: { ...pending } }, scheduled_send_at: new Date(sendAt).toISOString() }).eq('id', draftId).in('status', ['pending', 'blocked'])).error);
+  const pending: Pending = { motivo: reason, borrador: d.data!.body ?? '', caso: caseKey, para: to, ...(typeof tip === 'string' && tip ? { consejo: tip } : {}) };
+  const notice = waitMessage(caseKey, a.message, inBusinessHours(Math.floor(sendAt / 1000), config));
+  if (!notice) return handOff(db, chat, a, to, pending);
+  check((await db.from('ai_drafts').update({ status: 'pending', body: notice, needs_human: false, block_reason: null, guidance: { traspaso: { ...pending } }, scheduled_send_at: new Date(sendAt).toISOString() }).eq('id', draftId).in('status', ['pending', 'blocked'])).error);
   return null;
 }
 
 /** Le pasa el chat a la persona elegida, con una nota que dice por qué, y le deja el borrador de Respi para que lo use o lo cambie. */
 export async function handOff(db: Client, chat: Chat, a: On, to: string, p: Pending) {
-  const name = await handOverBySystem(db, chat, chat.assigned_to, to, a.advisorId, `Respi no pudo resolverlo solo. ${p.motivo}`.trim());
+  // Cada traspaso deja un resumen de la conversación para quien lo recibe y un seguimiento con la prioridad de la guía.
+  const caseKey = p.caso ?? 'sistema'; const c = CASES[caseKey];
+  const person = await db.from('profiles').select('full_name').eq('id', to).maybeSingle();
+  check(person.error);
+  const label = `${person.data?.full_name ?? 'Persona del equipo'} (${ROLE_LABEL[c.to]})`;
+  let summary: string;
+  try {
+    const { readChat } = await import('./ai.server');
+    const { summarize } = await import('./ai-writer.server');
+    const read = await readChat(db, chat.id);
+    summary = await summarize(db, chat.org_id, a.advisorId, chat.line_id, read.turns, read.customer, caseKey, p.motivo, label);
+  } catch (error) {
+    // Sin resumen el chat igual pasa: quedarse sin atender es peor.
+    console.error(`[ia] No se pudo hacer el resumen del traspaso: ${error instanceof Error ? error.message : 'error'}`);
+    summary = `Respi no pudo resolverlo solo. ${p.motivo}`.trim();
+  }
+  const due = new Date(Date.now() + (c.urgent ? 5 : 15) * 60_000).toISOString();
+  const name = await handOverBySystem(db, chat, chat.assigned_to, to, a.advisorId, summary, { raw: summary.startsWith('TRASPASO DE RESPI'), task: { title: `${c.urgent ? 'URGENTE' : 'Traspaso'} de Respi: ${c.label}`, dueAt: due } });
   if (!p.borrador) return name;
   const latest = await db.from('messages').select('id').eq('conversation_id', chat.id).order('t', { ascending: false }).order('created_at', { ascending: false }).limit(1);
   check(latest.error);

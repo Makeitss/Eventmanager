@@ -834,3 +834,16 @@ body { font-size: 14px; }
 .analyst-ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px; }.analyst-ideas button { height: auto; min-height: 36px; white-space: normal; text-align: left; }.analyst>form { display: flex; gap: 8px; }.analyst>form input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); color: var(--foreground); }.analyst>form button { min-height: 44px; }
 .table-hint { display: block; font-size: 11px; color: var(--muted-foreground); }.waiting-list a { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }.waiting-list span { flex: 1; min-width: 0; }.waiting-list small { display: block; overflow: hidden; font-size: 11px; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }.waiting-list em { font-style: normal; font-weight: 700; font-size: 12px; white-space: nowrap; }.waiting-list svg { flex: none; color: var(--muted-foreground); }
 .line-warning { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; font-size: 12px; line-height: 1.5; }.line-warning p { margin: 0 0 8px; }
+
+/* Resumen de un traspaso de Respi, en las notas del chat */
+.handoff-card { border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; background: var(--card); font-size: 13px; }
+.handoff-card.is-urgent { border-left-color: var(--destructive); }
+.handoff-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 2px; }
+.handoff-card header strong { margin-right: auto; }
+.handoff-badge { font-size: 11px; font-weight: 700; letter-spacing: .02em; padding: 2px 7px; border-radius: 999px; background: var(--muted); color: var(--foreground); }
+.handoff-badge.urgent { background: var(--destructive); color: var(--destructive-foreground, #fff); }
+.handoff-card > small { display: block; color: var(--muted-foreground); margin-bottom: 6px; }
+.handoff-card h4 { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted-foreground); margin: 8px 0 2px; }
+.handoff-card ul { margin: 0; padding-left: 16px; }
+.handoff-card li { margin: 1px 0; }
+.handoff-card .unknown { color: var(--muted-foreground); font-style: italic; }
