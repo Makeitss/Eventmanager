@@ -57,7 +57,7 @@ GRANT SELECT ON public.user_roles TO authenticated;
 ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
 create or replace function has_role(_user_id uuid, _role app_role) returns boolean
 language sql stable security definer set search_path = public as
-$$ select exists (select 1 from user_roles where user_id = _user_id and role = _role) $$;
+$$ select (auth.uid() is null or _user_id = auth.uid()) and exists (select 1 from user_roles where user_id = _user_id and role = _role) $$;
 
 -- ---------- Líneas de WhatsApp (Monitor: lines {3112519377: Daniel, ...}) ----------
 create table public.whatsapp_lines (
@@ -460,8 +460,8 @@ ALTER TABLE public.data_requests ENABLE ROW LEVEL SECURITY;
 -- Foundation: tenant and line boundaries are enforced server-side.
 CREATE FUNCTION public.current_org() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT org_id FROM profiles WHERE id=auth.uid() AND active $$;
 CREATE FUNCTION public.is_manager() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id=auth.uid() AND role IN ('admin','supervisor')) $$;
-CREATE FUNCTION public.can_see_line(uid uuid, target_line uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM whatsapp_lines l JOIN profiles p ON p.org_id=l.org_id AND p.id=uid AND p.active WHERE l.id=target_line AND (l.advisor_id=uid OR EXISTS(SELECT 1 FROM line_members m WHERE m.line_id=l.id AND m.user_id=uid) OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=uid AND r.role IN ('admin','supervisor')))) $$;
-CREATE FUNCTION public.can_see_conversation(target uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM conversations c WHERE c.id=target AND c.org_id=public.current_org() AND (c.assigned_to=auth.uid() OR public.can_see_line(auth.uid(),c.line_id))) $$;
+CREATE FUNCTION public.can_see_line(uid uuid, target_line uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT (auth.uid() IS NULL OR uid = auth.uid()) AND EXISTS(SELECT 1 FROM whatsapp_lines l JOIN profiles p ON p.org_id=l.org_id AND p.id=uid AND p.active WHERE l.id=target_line AND (l.advisor_id=uid OR EXISTS(SELECT 1 FROM line_members m WHERE m.line_id=l.id AND m.user_id=uid) OR EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=uid AND r.role IN ('admin','supervisor')))) $$;
+CREATE FUNCTION public.can_see_conversation(target uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM conversations c WHERE c.id=target AND c.org_id=public.current_org() AND public.can_see_line(auth.uid(),c.line_id)) $$;
 REVOKE EXECUTE ON FUNCTION public.has_role(uuid,app_role),public.current_org(),public.is_manager(),public.can_see_line(uuid,uuid),public.can_see_conversation(uuid) FROM public,anon;
 GRANT EXECUTE ON FUNCTION public.has_role(uuid,app_role),public.current_org(),public.is_manager(),public.can_see_line(uuid,uuid),public.can_see_conversation(uuid) TO authenticated,service_role;
 CREATE POLICY "organizations_read" ON public.organizations FOR SELECT TO authenticated USING (id=(select public.current_org()));
@@ -474,7 +474,7 @@ CREATE POLICY "resync_windows_read" ON public.resync_windows FOR SELECT TO authe
 CREATE POLICY "contacts_read" ON public.contacts FOR SELECT TO authenticated USING (org_id=(select public.current_org()) AND ((select public.is_manager()) OR EXISTS(SELECT 1 FROM public.conversations c WHERE c.contact_id=contacts.id)));
 CREATE POLICY "directory_entries_read" ON public.directory_entries FOR SELECT TO authenticated USING (public.can_see_line((select auth.uid()),line_id));
 CREATE POLICY "pipeline_stages_read" ON public.pipeline_stages FOR SELECT TO authenticated USING (org_id=(select public.current_org()));
-CREATE POLICY "conversations_read" ON public.conversations FOR SELECT TO authenticated USING (org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.can_see_line((select auth.uid()),line_id)));
+CREATE POLICY "conversations_read" ON public.conversations FOR SELECT TO authenticated USING (org_id=(select public.current_org()) AND public.can_see_line((select auth.uid()),line_id));
 CREATE POLICY "messages_read" ON public.messages FOR SELECT TO authenticated USING (public.can_see_conversation(conversation_id));
 CREATE POLICY "outbound_queue_read" ON public.outbound_queue FOR SELECT TO authenticated USING (public.can_see_conversation(conversation_id));
 CREATE POLICY "ai_drafts_read" ON public.ai_drafts FOR SELECT TO authenticated USING (public.can_see_conversation(conversation_id));
@@ -498,12 +498,11 @@ CREATE POLICY "data_requests_read" ON public.data_requests FOR SELECT TO authent
 
 GRANT UPDATE(full_name,avatar_url,notif_prefs) ON public.profiles TO authenticated;
 CREATE POLICY profiles_update ON public.profiles FOR UPDATE TO authenticated USING (id=(select auth.uid())) WITH CHECK(id=(select auth.uid()));
-GRANT UPDATE ON public.contacts TO authenticated;
-CREATE POLICY contacts_update ON public.contacts FOR UPDATE TO authenticated USING (org_id=(select public.current_org()) AND ((select public.is_manager()) OR EXISTS(SELECT 1 FROM public.conversations c WHERE c.contact_id=contacts.id))) WITH CHECK(org_id=(select public.current_org()));
+-- contacts: sin UPDATE desde el navegador; la ficha se cambia solo por el servidor (commerce.server.ts).
 GRANT INSERT,UPDATE,DELETE ON public.tasks,public.notes TO authenticated;
 CREATE POLICY tasks_insert ON public.tasks FOR INSERT TO authenticated WITH CHECK(org_id=(select public.current_org()) AND assigned_to=(select auth.uid()) AND (conversation_id IS NULL OR public.can_see_conversation(conversation_id)));
-CREATE POLICY tasks_update ON public.tasks FOR UPDATE TO authenticated USING(org_id=(select public.current_org()) AND assigned_to=(select auth.uid())) WITH CHECK(org_id=(select public.current_org()) AND assigned_to=(select auth.uid()));
-CREATE POLICY tasks_delete ON public.tasks FOR DELETE TO authenticated USING(org_id=(select public.current_org()) AND assigned_to=(select auth.uid()));
+CREATE POLICY tasks_update ON public.tasks FOR UPDATE TO authenticated USING(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin'))) WITH CHECK(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin')));
+CREATE POLICY tasks_delete ON public.tasks FOR DELETE TO authenticated USING(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin')));
 CREATE POLICY notes_insert ON public.notes FOR INSERT TO authenticated WITH CHECK(author_id=(select auth.uid()) AND public.can_see_conversation(conversation_id));
 CREATE POLICY notes_update ON public.notes FOR UPDATE TO authenticated USING(author_id=(select auth.uid())) WITH CHECK(author_id=(select auth.uid()) AND public.can_see_conversation(conversation_id));
 CREATE POLICY notes_delete ON public.notes FOR DELETE TO authenticated USING(author_id=(select auth.uid()));

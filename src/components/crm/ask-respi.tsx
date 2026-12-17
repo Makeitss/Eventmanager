@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useServerFn } from '@tanstack/react-start';
 import { ExternalLink, Globe, PenLine, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { RESEARCH, type Advice } from '@/lib/ai';
+import { RESEARCH, type SignedAdvice } from '@/lib/ai';
 import { askRespi } from '@/lib/ai.functions';
 
 const IDEAS = ['¿Qué le respondo?', '¿Cómo cierro esta venta?', 'Dice que está caro, ¿qué hago?', '¿Qué otra opción le ofrezco?'];
 /** Panel de Respi: arriba el borrador (`children`) y debajo la conversación del asesor con Respi, que el cliente nunca ve. */
 export function AskRespi({ chatId, onUse, children }: { chatId: string; onUse: (text: string) => void; children: ReactNode }) {
-  const request = useServerFn(askRespi); const [talk, setTalk] = useState<Advice[]>([]); const [question, setQuestion] = useState(''); const [asking, setAsking] = useState(''); const [web, setWeb] = useState(false); const input = useRef<HTMLInputElement>(null); const [error, setError] = useState('');
+  const request = useServerFn(askRespi); const [talk, setTalk] = useState<SignedAdvice[]>([]); const [question, setQuestion] = useState(''); const [asking, setAsking] = useState(''); const [web, setWeb] = useState(false); const input = useRef<HTMLInputElement>(null); const [error, setError] = useState('');
   const list = useRef<HTMLDivElement>(null);
   // La última pregunta queda arriba, para leer el consejo desde el principio.
   useEffect(() => { const box = list.current; const last = talk.length || asking || error ? box?.lastElementChild : null; if (box && last) box.scrollTop += last.getBoundingClientRect().top - box.getBoundingClientRect().top; }, [talk.length, asking, error]);

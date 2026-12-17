@@ -42,7 +42,9 @@ export const suggestInput = z.object({ conversationId: id, instruction: text(300
 /** Pregunta del asesor a Respi. `before`: lo que ya hablaron, para poder seguir el hilo. */
 const advice = z.object({ question: text(300), advice: text(3000), message: text(2000), note: text(300), sources: z.array(z.object({ title: text(200), url: text(600) })).max(3) });
 export type Advice = z.infer<typeof advice>;
-export const adviceInput = z.object({ conversationId: id, question: text(300).min(3, 'Escribe tu pregunta'), before: z.array(advice).max(6), web: z.boolean() });
+/** `proof`: firma del servidor en lo que investigó en internet. Sin ella, un consejo anterior es solo conversación. */
+export type SignedAdvice = Advice & { proof: string };
+export const adviceInput = z.object({ conversationId: id, question: text(300).min(3, 'Escribe tu pregunta'), before: z.array(advice.extend({ proof: z.string().max(64).default('') })).max(6), web: z.boolean() });
 /** El asesor pide buscar un dato en internet. «¿Qué busca el cliente?» no cuenta. */
 export const RESEARCH = /\binvest[ií]g|\baver[ií]gu|\bgoogle|\b(?:en|por) (?:la )?(?:internet|web)\b|\bb[uú]sca(?:lo|la|me|r|lo en)\b/i;
 export const sendDraftInput = z.object({ draftId: id, text: z.string().trim().min(1, 'El borrador está vacío').max(MAX_TEXT) });

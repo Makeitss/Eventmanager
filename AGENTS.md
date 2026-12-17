@@ -44,6 +44,7 @@ use the editor.
 - Accounts are managed only in src/lib/team.server.ts (service role); every operation must call requireAdmin first and never return or log a password except the temporary one shown once to the admin.
 - The must_change_password flag lives in app_metadata, so only the server can clear it; "Ver como" is a read-only filter and never changes the session.
 - Commercial writes (stages, assignment, contact card, tasks) go only through src/lib/commerce.server.ts: it reads with the user's client first (RLS), then writes with the service role; errors meant for users are CommerceError.
+- A chat is visible only with current access to its line (can_see_line), never by assignment alone; hand chats and tasks only to people with that access. The browser never updates contacts; supervisors cannot send. Why: removing line access must cut access at once.
 - Every stage change is recorded in stage_history; recompute must never write a stage over one set by hand, even if it was set while computing.
 - contacts.custom_fields.name_locked means the team edited the name, so WhatsApp sync must not replace saved_name.
 - Calls are messages with type call_log (details in extra: outcome, duration, notes), saved only through saveCall; the CRM never carries or records audio. An unanswered call to the customer is not a reply, and an answered call from them is (attends in analysis/rules.ts).

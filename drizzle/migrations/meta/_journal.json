@@ -36,6 +36,13 @@
       "when": 1797353623384,
       "tag": "0004_retire_lines_and_hide_chats",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797522156114,
+      "tag": "0005_tighten_access_rules",
+      "breakpoints": true
     }
   ]
 }

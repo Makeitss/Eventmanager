@@ -4,7 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 import type { CallInput } from './calls';
-import type { AssignInput, ContactInput, Person, StageInput, TaskInput, TaskResult } from './commerce';
+import { mayChangeTask, mayEditCall, mayReassign, type AssignInput, type ContactInput, type Person, type StageInput, type TaskInput, type TaskResult } from './commerce';
 import { loadConfig, recompute } from './ingest.server';
 
 type Client = SupabaseClient<Database>;
@@ -17,12 +17,19 @@ function check(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
-export async function actor({ mine }: Session) {
+export async function actor({ mine, userId }: Session) {
   // current_org() devuelve null si la cuenta está desactivada.
-  const [org, manager] = await Promise.all([mine.rpc('current_org'), mine.rpc('is_manager')]);
-  check(org.error ?? manager.error);
+  const [org, manager, admin] = await Promise.all([mine.rpc('current_org'), mine.rpc('is_manager'), mine.rpc('has_role', { _user_id: userId, _role: 'admin' })]);
+  check(org.error ?? manager.error ?? admin.error);
   if (!org.data) throw new CommerceError('Tu cuenta no tiene acceso.');
-  return { org: org.data, manager: manager.data === true };
+  return { org: org.data, manager: manager.data === true, admin: admin.data === true };
+}
+
+/** Solo quien tiene acceso vigente a la línea puede recibir un chat o un seguimiento de ella. */
+async function requireLineAccess({ admin }: Session, person: { id: string; full_name: string }, lineId: string) {
+  const sees = await admin.rpc('can_see_line', { uid: person.id, target_line: lineId });
+  check(sees.error);
+  if (!sees.data) throw new CommerceError(`${person.full_name} no tiene acceso a la línea de este chat. Un administrador debe dárselo en Equipo primero.`);
 }
 
 async function visibleChat({ mine }: Session, id: string) {
@@ -77,10 +84,12 @@ export async function saveCall(s: Session, input: CallInput) {
   const duration = input.outcome === 'answered' ? input.seconds : 0;
   const detail = { outcome: input.outcome, duration, notes: input.notes, by: s.userId };
   if (input.messageId) {
-    const old = await s.mine.from('messages').select('id,extra').eq('id', input.messageId).eq('conversation_id', chat.id).eq('type', 'call_log').maybeSingle();
+    const old = await s.mine.from('messages').select('id,extra,sender_user_id').eq('id', input.messageId).eq('conversation_id', chat.id).eq('type', 'call_log').maybeSingle();
     check(old.error);
     if (!old.data) throw new CommerceError('Esa llamada ya no está disponible.');
     const before = old.data.extra && typeof old.data.extra === 'object' && !Array.isArray(old.data.extra) ? old.data.extra : {};
+    const by = before['by'];
+    if (!mayEditCall(typeof by === 'string' ? by : old.data.sender_user_id, { id: s.userId, admin: (await actor(s)).admin })) throw new CommerceError('Solo quien registró esta llamada o un administrador puede cambiarla.');
     check((await s.admin.from('messages').update({ duration, extra: { ...before, ...detail } }).eq('id', old.data.id)).error);
   } else {
     const r = await s.admin.from('messages').insert({ org_id: chat.org_id, line_id: chat.line_id, conversation_id: chat.id, client_msg_id: input.id, sender_user_id: s.userId, t: input.startedAt, from_me: input.direction === 'out', type: 'call_log', duration, extra: { ...detail, video: false, manual: true }, source: 'crm_manual' });
@@ -99,7 +108,11 @@ export async function assign(s: Session, input: AssignInput) {
   const chat = await visibleChat(s, input.conversationId);
   if (chat.assigned_to === input.userId) return null;
   if (!input.userId && !manager) throw new CommerceError('Solo un administrador o supervisor puede dejar un chat sin asignar.');
+  const who = { id: s.userId, manager };
+  // El chat de otra persona no se le quita; el que atiende Respi sí se puede tomar.
+  if (!mayReassign(chat.assigned_to, who) && !mayReassign(chat.assigned_to, who, await (await import('./ai-alone.server')).respiOf(s.admin, org, chat.line_id))) throw new CommerceError('Este chat lo atiende otra persona. Solo ella, un administrador o un supervisor puede traspasarlo.');
   const to = input.userId ? await activeMember(s, org, input.userId) : null;
+  if (to) await requireLineAccess(s, to, chat.line_id);
   const r = await s.admin.from('conversations').update({ assigned_to: input.userId }).eq('id', chat.id);
   check(r.error);
   // Los seguimientos pendientes de quien lo atendía pasan con el chat.
@@ -166,28 +179,26 @@ export async function saveTask(s: Session, input: TaskInput) {
   if (!manager && input.assignedTo !== s.userId) throw new CommerceError('Solo puedes crear seguimientos para ti.');
   const person = await activeMember(s, org, input.assignedTo);
   const chat = input.conversationId ? await visibleChat(s, input.conversationId) : null;
-  if (chat && chat.assigned_to !== person.id) {
-    const sees = await s.admin.rpc('can_see_line', { uid: person.id, target_line: chat.line_id });
-    check(sees.error);
-    if (!sees.data) throw new CommerceError(`${person.full_name} no puede ver este chat. Traspásaselo primero.`);
-  }
+  if (chat) await requireLineAccess(s, person, chat.line_id);
   const row = { title: input.title, due_at: input.dueAt, assigned_to: person.id };
   if (input.id) {
-    await visibleTask(s, input.id);
+    await ownTask(s, input.id);
     check((await s.admin.from('tasks').update(row).eq('id', input.id)).error);
   } else check((await s.admin.from('tasks').insert({ ...row, org_id: org, conversation_id: chat?.id ?? null, contact_id: chat?.contact_id ?? null })).error);
   return null;
 }
 
-async function visibleTask({ mine }: Session, id: string) {
-  const r = await mine.from('tasks').select('id').eq('id', id).maybeSingle(); // RLS: los propios, o todos si es administrador o supervisor.
+/** El seguimiento es de quien lo tiene a cargo: solo esa persona o un administrador lo cambia, completa o borra. */
+async function ownTask(s: Session, id: string) {
+  const { admin } = await actor(s);
+  const r = await s.mine.from('tasks').select('id,assigned_to').eq('id', id).maybeSingle(); // RLS: los propios, o todos si es administrador o supervisor.
   check(r.error);
   if (!r.data) throw new CommerceError('No tienes acceso a este seguimiento.');
+  if (!mayChangeTask(r.data.assigned_to, { id: s.userId, admin })) throw new CommerceError('Solo quien tiene este seguimiento o un administrador puede cambiarlo.');
 }
 
 export async function finishTask(s: Session, input: TaskResult) {
-  await actor(s);
-  await visibleTask(s, input.id);
+  await ownTask(s, input.id);
   const today = new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10); // Fecha en Colombia.
   const r = await s.admin.from('tasks').update(input.done ? { done: true, contacted: input.contacted, contacted_at: input.contacted ? today : null, result_notes: input.notes || null } : { done: false }).eq('id', input.id);
   check(r.error);
@@ -195,8 +206,7 @@ export async function finishTask(s: Session, input: TaskResult) {
 }
 
 export async function removeTask(s: Session, id: string) {
-  await actor(s);
-  await visibleTask(s, id);
+  await ownTask(s, id);
   check((await s.admin.from('tasks').delete().eq('id', id)).error);
   return null;
 }

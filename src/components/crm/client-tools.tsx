@@ -7,7 +7,7 @@ import { CalendarClock, Check, MessageSquare, Pencil, Plus, Trash2 } from 'lucid
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { CONTACTED, contactInput, fromLocalInput, parseList, taskInput, toLocalInput, type ContactInput } from '@/lib/commerce';
+import { CONTACTED, contactInput, fromLocalInput, mayChangeTask, parseList, taskInput, toLocalInput, type ContactInput } from '@/lib/commerce';
 import { assignChat, changeStage, finishTask, removeTask, saveContact, saveTask } from '@/lib/commerce.functions';
 import { useAuth } from '@/lib/crm/auth';
 import { dueGroup, shortDate, useCanEdit, useCustomer, usePeople, useSave, useStageHistory, useTasks, type Customer, type Task, type TaskView } from '@/lib/crm/commerce';
@@ -118,7 +118,7 @@ function FinishDialog({ task, onClose }: { task: Task; onClose: () => void }) {
 }
 
 export function TaskItem({ task, showCustomer = false }: { task: Task; showCustomer?: boolean }) {
-  const { user } = useAuth(); const canEdit = useCanEdit(); const { nameOf } = usePeople(); const remove = useServerFn(removeTask); const reopen = useServerFn(finishTask); const save = useSave();
+  const { user, role } = useAuth(); const canEdit = useCanEdit() && mayChangeTask(task.assignedTo, { id: user?.id ?? '', admin: role === 'admin' }); const { nameOf } = usePeople(); const remove = useServerFn(removeTask); const reopen = useServerFn(finishTask); const save = useSave();
   const [open, setOpen] = useState<'edit' | 'finish' | 'remove' | null>(null); const close = () => setOpen(null); const late = !task.done && dueGroup(task.dueAt) === 'Vencidos';
   return <div className={`task-item ${late ? 'late' : ''}`}>
     <div><strong>{task.title}</strong><small><CalendarClock size={12}/>{task.dueAt ? shortDate(task.dueAt) : 'Sin fecha'}{task.assignedTo !== user?.id && ` · ${nameOf(task.assignedTo)}`}</small>

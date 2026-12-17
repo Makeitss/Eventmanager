@@ -40,10 +40,12 @@ export const requestAccess = createServerFn({ method: 'POST' })
       ]);
       const error = total.error ?? email.error ?? whatsapp.error ?? sameIp?.error;
       if (error) throw new Error(error.message);
-      if ((email.count ?? 0) > 0 || (whatsapp.count ?? 0) > 0) return { ok: true }; // Ya la tenemos.
+      // El límite va primero y cada intento cuenta, repetido o no: así la respuesta no revela si alguien ya pidió acceso.
       if ((total.count ?? 0) >= TOTAL_HOUR || (sameIp?.count ?? 0) >= PER_IP_HOUR) return busy;
-      const saved = await admin.from('access_requests').insert(request);
-      if (saved.error) throw new Error(saved.error.message);
+      if ((email.count ?? 0) === 0 && (whatsapp.count ?? 0) === 0) {
+        const saved = await admin.from('access_requests').insert(request);
+        if (saved.error) throw new Error(saved.error.message);
+      }
       if (fingerprint) {
         const logged = await admin.from('audit_log').insert({ action: 'access_request', entity: 'access_requests', entity_id: fingerprint });
         if (logged.error) console.error(`[unirme] No se registró el intento: ${logged.error.message}`);

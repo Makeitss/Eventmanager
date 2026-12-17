@@ -36,6 +36,13 @@ export type TaskResult = z.infer<typeof taskResult>;
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 export interface Person { id: string; name: string }
 
+/** Traspasa un chat quien lo tiene, quien toma uno libre o uno que atiende Respi, o un administrador o supervisor. */
+export const mayReassign = (assignedTo: string | null, who: { id: string; manager: boolean }, respi: string | null = null) => who.manager || assignedTo === null || assignedTo === who.id || (respi !== null && assignedTo === respi);
+/** Un seguimiento lo cambia, completa o borra quien lo tiene a cargo, o un administrador. */
+export const mayChangeTask = (assignedTo: string | null, who: { id: string; admin: boolean }) => who.admin || assignedTo === who.id;
+/** Una llamada ya registrada por alguien solo la corrige esa persona o un administrador. `author` null: llegó por WhatsApp y nadie la ha completado. */
+export const mayEditCall = (author: string | null, who: { id: string; admin: boolean }) => who.admin || author === null || author === who.id;
+
 /** "a, b,, A" → ["a", "b"]: sin vacíos ni repetidos. */
 export function parseList(text: string) {
   const seen = new Set<string>();

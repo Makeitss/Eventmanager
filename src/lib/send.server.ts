@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { bridgeFetch, bridgeLineId, BridgeError } from './bridge.server';
 import { loadConfig, recompute } from './ingest.server';
-import type { SendInput, SendResult } from './send';
+import { canSend, type SendInput, type SendResult } from './send';
 
 type Client = SupabaseClient<Database>;
 const refuse = (error: string): SendResult => ({ ok: false, error });
@@ -33,6 +33,7 @@ export async function sendMessage(admin: Client, supabase: Client, userId: strin
   const chat = await supabase.from('conversations').select('id,org_id,line_id,chat_id,contact_id').eq('id', input.conversationId).maybeSingle();
   if (chat.error) throw new Error(chat.error.message);
   if (!chat.data) return refuse('No tienes acceso a esta conversación.');
+  if (userId && !(await mayWrite(supabase, userId))) return refuse('Tu rol es de solo lectura: no puedes enviar mensajes.');
   const { org_id, line_id, chat_id, contact_id } = chat.data;
   if (!/^\d+@(s\.whatsapp\.net|lid|c\.us)$/.test(chat_id)) return refuse('Este chat es un ejemplo: no tiene un WhatsApp real.');
 
@@ -87,6 +88,14 @@ export async function sendMessage(admin: Client, supabase: Client, userId: strin
   }
   await finish('sent', 1, null);
   return { ok: true };
+}
+
+/** Ver un chat no basta para escribirle al cliente: el supervisor solo lee. Escribe quien atiende la línea o el administrador. */
+async function mayWrite(supabase: Client, userId: string) {
+  const [manager, admin] = await Promise.all([supabase.rpc('is_manager'), supabase.rpc('has_role', { _user_id: userId, _role: 'admin' })]);
+  const failure = manager.error ?? admin.error;
+  if (failure) throw new Error(failure.message);
+  return canSend({ manager: manager.data === true, admin: admin.data === true });
 }
 
 async function requireRole(supabase: Client, adminOnly: boolean, userId: string) {

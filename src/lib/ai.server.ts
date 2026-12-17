@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { TYPE_LABEL } from './analysis/rules';
-import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AloneSettings, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice } from './ai';
+import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AloneSettings, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice, type SignedAdvice } from './ai';
+import { adviceProof } from './advice-proof.server';
 import { AiError, testKey } from './ai-providers.server';
 import { advise, investigate, decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
 import { listProducts } from './inventory.server';
@@ -277,10 +278,13 @@ export async function suggest(s: Session, conversationId: string, instruction: s
   return null;
 }
 /** Consejo para el asesor sobre este chat. No guarda ni envía nada. */
-export async function advice(s: Session, conversationId: string, question: string, before: Advice[], web = false) {
+export async function advice(s: Session, conversationId: string, question: string, before: SignedAdvice[], web = false): Promise<SignedAdvice> {
   await visibleChat(s, conversationId);
   const { chat, turns, advisor, customer } = await readChat(s.admin, conversationId);
-  return (web || RESEARCH.test(question) ? investigate : advise)(s.admin, chat.org_id, advisor, turns, customer, question, before, await listProducts(s.admin, chat.org_id));
+  // Lo que vuelve del navegador no es de fiar: solo cuenta como dato investigado lo que firmó este servidor.
+  const trusted = await Promise.all(before.map(async ({ proof, ...b }): Promise<Advice> => (b.sources.length && proof === (await adviceProof(conversationId, b)) ? b : { ...b, sources: [] })));
+  const answer = await (web || RESEARCH.test(question) ? investigate : advise)(s.admin, chat.org_id, advisor, turns, customer, question, trusted, await listProducts(s.admin, chat.org_id));
+  return { ...answer, proof: answer.sources.length ? await adviceProof(conversationId, answer) : '' };
 }
 /** Pausa o reactiva a Respi en un chat. */
 export async function setChatAi(s: Session, conversationId: string, on: boolean) {

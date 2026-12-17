@@ -1,5 +1,7 @@
 # respondo · CRM ALVAGARA
 ## Solicitud actual
+- [x] Revisión de seguridad: un chat se ve solo con acceso vigente a su línea; traspasos, seguimientos y llamadas ajenas quedan restringidos; la ficha del cliente ya no se edita desde el navegador; el supervisor no envía mensajes; lo investigado por Respi va firmado.
+- [ ] Publicar para que estas reglas del servidor lleguen a la aplicación publicada (las de la base ya están activas).
 - [x] Limpiar los datos operativos y de prueba, conservando cuentas, roles, ajustes, inventario, entrenamiento, líneas y sus vinculaciones.
 - [x] Bandeja del asesor sin encabezado, para que el chat ocupe toda la pantalla.
 - [x] Al cerrar la sesión de una línea, sus chats salen de la Bandeja y se conservan en Clientes.
