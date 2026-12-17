@@ -22,31 +22,62 @@ export async function readAlone(db: Client, org: string): Promise<AloneSettings>
   return parsed.success ? parsed.data : ALONE_DEFAULT;
 }
 /** Solo si está encendido y completo. */
-export async function loadAlone(db: Client, org: string): Promise<(AloneSettings & { advisorId: string; handoffTo: string }) | null> {
+export type On = AloneSettings & { advisorId: string };
+export async function loadAlone(db: Client, org: string): Promise<On | null> {
   const a = await readAlone(db, org);
-  return a.enabled && a.advisorId && a.handoffTo ? { ...a, advisorId: a.advisorId, handoffTo: a.handoffTo } : null;
+  return a.enabled && a.advisorId && (a.lines.length || a.handoffTo) ? { ...a, advisorId: a.advisorId } : null;
+}
+/**
+ * A quién pasa Respi los chats de esta línea, o null si Respi no atiende en ella.
+ * Con líneas elegidas, la persona de esa línea. En la forma anterior, la única persona, en las líneas donde Respi es dueña o miembro.
+ */
+export function handoffFor(a: On, line: { id: string; advisor_id: string | null; members: string[] }) {
+  if (a.lines.length) return a.lines.find((l) => l.lineId === line.id)?.handoffTo ?? null;
+  return a.handoffTo && (line.advisor_id === a.advisorId || line.members.includes(a.advisorId)) ? a.handoffTo : null;
+}
+/** Para los chats nuevos: si la línea es de Respi, el chat nace a nombre de Respi. */
+export async function respiOf(db: Client, org: string, lineId: string): Promise<string | null> {
+  const a = await loadAlone(db, org);
+  if (!a) return null;
+  if (a.lines.length) return a.lines.some((l) => l.lineId === lineId) ? a.advisorId : null;
+  const line = await db.from('whatsapp_lines').select('advisor_id,line_members(user_id)').eq('id', lineId).single();
+  check(line.error);
+  return handoffFor(a, { id: lineId, advisor_id: line.data!.advisor_id, members: (line.data!.line_members ?? []).map((m) => m.user_id) }) ? a.advisorId : null;
 }
 
 export async function saveAlone(s: Session, org: string, input: AloneSettings) {
+  const people = [...new Set([input.advisorId, input.handoffTo, ...input.lines.map((l) => l.handoffTo)].filter((x): x is string => !!x))];
   if (input.enabled) {
-    const people = await s.admin.from('profiles').select('id').eq('org_id', org).eq('active', true).in('id', [input.advisorId!, input.handoffTo!]);
-    check(people.error);
-    if ((people.data ?? []).length !== 2) throw new AiError('Las dos personas deben estar activas en el equipo.');
+    const found = await s.admin.from('profiles').select('id').eq('org_id', org).eq('active', true).in('id', people);
+    check(found.error);
+    if ((found.data ?? []).length !== people.length) throw new AiError('Respi y las personas que reciben los chats deben estar activas en el equipo.');
   }
+  const lines = input.lines.length ? await s.admin.from('whatsapp_lines').select('id,advisor_id').eq('org_id', org).is('deleted_at', null).in('id', input.lines.map((l) => l.lineId)) : { data: [], error: null };
+  check(lines.error);
+  if (input.lines.length && (lines.data ?? []).length !== input.lines.length) throw new AiError('Una de las líneas elegidas ya no existe.');
   const r = await s.admin.from('org_settings').select('ai').eq('org_id', org).single();
   check(r.error);
-  check((await s.admin.from('org_settings').update({ ai: { ...object(r.data!.ai), alone: { ...input } } }).eq('org_id', org)).error);
-  if (input.enabled) {
-    // Quien recibe los chats tiene que ver las líneas de Respi para poder escribir en ellas.
+  check((await s.admin.from('org_settings').update({ ai: { ...object(r.data!.ai), alone: { ...input, lines: input.lines.map((l) => ({ ...l })) } } }).eq('org_id', org)).error);
+  if (input.enabled && input.lines.length) {
+    // Respi y quien recibe los chats tienen que ver la línea para poder escribir en ella.
+    const members = input.lines.flatMap((l) => [{ line_id: l.lineId, user_id: input.advisorId! }, { line_id: l.lineId, user_id: l.handoffTo }]);
+    check((await s.admin.from('line_members').upsert(members, { onConflict: 'line_id,user_id' })).error);
+    // Los chats de la línea que no son de nadie, o que quedaron del dueño cuando el dueño no es quien los recibe, pasan a Respi.
+    for (const l of input.lines) {
+      const owner = (lines.data ?? []).find((x) => x.id === l.lineId)!.advisor_id;
+      const loose = owner && owner !== l.handoffTo && owner !== input.advisorId ? `assigned_to.is.null,assigned_to.eq.${owner}` : 'assigned_to.is.null';
+      check((await s.admin.from('conversations').update({ assigned_to: input.advisorId! }).eq('line_id', l.lineId).is('hidden_at', null).or(loose)).error);
+    }
+  } else if (input.enabled && input.handoffTo) {
     const [owned, member] = await Promise.all([
       s.admin.from('whatsapp_lines').select('id').eq('org_id', org).eq('advisor_id', input.advisorId!).is('deleted_at', null),
       s.admin.from('line_members').select('line_id').eq('user_id', input.advisorId!),
     ]);
     check(owned.error ?? member.error);
-    const lines = { data: [...new Set([...(owned.data ?? []).map((l) => l.id), ...(member.data ?? []).map((m) => m.line_id)])].map((id) => ({ id })) };
-    if (lines.data.length) check((await s.admin.from('line_members').upsert(lines.data.map((l) => ({ line_id: l.id, user_id: input.handoffTo! })), { onConflict: 'line_id,user_id' })).error);
+    const ids = [...new Set([...(owned.data ?? []).map((l) => l.id), ...(member.data ?? []).map((m) => m.line_id)])];
+    if (ids.length) check((await s.admin.from('line_members').upsert(ids.map((id) => ({ line_id: id, user_id: input.handoffTo! })), { onConflict: 'line_id,user_id' })).error);
   }
-  const a = await s.admin.from('audit_log').insert({ org_id: org, user_id: s.userId, action: input.enabled ? 'ai_alone_on' : 'ai_alone_off', entity: 'ai', entity_id: org, meta: { advisor: input.advisorId, handoff: input.handoffTo, min: input.minSeconds, max: input.maxSeconds } });
+  const a = await s.admin.from('audit_log').insert({ org_id: org, user_id: s.userId, action: input.enabled ? 'ai_alone_on' : 'ai_alone_off', entity: 'ai', entity_id: org, meta: { advisor: input.advisorId, lines: input.lines.length, min: input.minSeconds, max: input.maxSeconds } });
   if (a.error) console.error(`[ia] No se registró la auditoría: ${a.error.message}`);
   return null;
 }
@@ -59,7 +90,6 @@ export function sendTime(a: AloneSettings, lastCustomerAt: number, now: number, 
 }
 
 interface Chat { id: string; org_id: string; line_id: string; contact_id: string | null; assigned_to: string | null }
-type On = AloneSettings & { advisorId: string; handoffTo: string };
 /** Lo que necesita la persona que recibe el chat. Viaja en el borrador del aviso hasta que sale. */
 export interface Pending { motivo: string; borrador: string; consejo?: string }
 export const pendingOf = (guidance: Json | null): Pending | null => { const p = object(guidance ?? undefined)['traspaso']; const o = object(p as Json); return typeof o['motivo'] === 'string' ? { motivo: o['motivo'], borrador: typeof o['borrador'] === 'string' ? o['borrador'] : '', ...(typeof o['consejo'] === 'string' ? { consejo: o['consejo'] } : {}) } : null; };
@@ -68,30 +98,30 @@ export const pendingOf = (guidance: Json | null): Pending | null => { const p = 
  * Respi decidió pasar el chat. Para que parezca una persona, el aviso al cliente sale con la misma demora que una respuesta:
  * el borrador se convierte en ese aviso y el traspaso se hace cuando sale (sendDue). Sin aviso, pasa enseguida.
  */
-export async function planHandOff(db: Client, chat: Chat, a: On, draftId: string, reason: string, sendAt: number) {
+export async function planHandOff(db: Client, chat: Chat, a: On, to: string, draftId: string, reason: string, sendAt: number) {
   const d = await db.from('ai_drafts').select('body,guidance').eq('id', draftId).single();
   check(d.error);
   const tip = object(d.data!.guidance ?? undefined)['siguiente_mejor_accion'];
   const pending: Pending = { motivo: reason, borrador: d.data!.body ?? '', ...(typeof tip === 'string' && tip ? { consejo: tip } : {}) };
-  if (!a.message) return handOff(db, chat, a, pending);
+  if (!a.message) return handOff(db, chat, a, to, pending);
   check((await db.from('ai_drafts').update({ status: 'pending', body: a.message, needs_human: false, block_reason: null, guidance: { traspaso: { ...pending } }, scheduled_send_at: new Date(sendAt).toISOString() }).eq('id', draftId).in('status', ['pending', 'blocked'])).error);
   return null;
 }
 
 /** Le pasa el chat a la persona elegida, con una nota que dice por qué, y le deja el borrador de Respi para que lo use o lo cambie. */
-export async function handOff(db: Client, chat: Chat, a: On, p: Pending) {
-  const name = await handOverBySystem(db, chat, chat.assigned_to, a.handoffTo, a.advisorId, `Respi no pudo resolverlo solo. ${p.motivo}`.trim());
+export async function handOff(db: Client, chat: Chat, a: On, to: string, p: Pending) {
+  const name = await handOverBySystem(db, chat, chat.assigned_to, to, a.advisorId, `Respi no pudo resolverlo solo. ${p.motivo}`.trim());
   if (!p.borrador) return name;
   const latest = await db.from('messages').select('id').eq('conversation_id', chat.id).order('t', { ascending: false }).order('created_at', { ascending: false }).limit(1);
   check(latest.error);
   if (!latest.data?.[0]) return name;
-  const row = { advisor_id: a.handoffTo, body: p.borrador, needs_human: true, block_reason: p.motivo, guidance: p.consejo ? { siguiente_mejor_accion: p.consejo } : {}, scheduled_send_at: '9999-12-31T00:00:00Z' };
+  const row = { advisor_id: to, body: p.borrador, needs_human: true, block_reason: p.motivo, guidance: p.consejo ? { siguiente_mejor_accion: p.consejo } : {}, scheduled_send_at: '9999-12-31T00:00:00Z' };
   // Si el borrador de Respi sigue siendo el del último mensaje, se le entrega ese mismo.
   const same = await db.from('ai_drafts').update({ ...row, status: 'pending', resolved_at: null }).eq('conversation_id', chat.id).eq('trigger_message_id', latest.data[0].id).in('status', ['pending', 'blocked']).select('id');
   check(same.error);
   if (same.data?.length) return name;
   check((await db.from('ai_drafts').update({ status: 'stale', resolved_at: new Date().toISOString() }).eq('conversation_id', chat.id).in('status', ['pending', 'editing', 'blocked'])).error);
-  const r = await db.from('ai_drafts').insert({ org_id: chat.org_id, conversation_id: chat.id, line_id: chat.line_id, advisor_id: a.handoffTo, trigger_message_id: latest.data[0].id, body: p.borrador, needs_human: true, block_reason: p.motivo, guidance: p.consejo ? { siguiente_mejor_accion: p.consejo } : {}, scheduled_send_at: '9999-12-31T00:00:00Z', countdown_seconds: 300 });
+  const r = await db.from('ai_drafts').insert({ org_id: chat.org_id, conversation_id: chat.id, line_id: chat.line_id, advisor_id: to, trigger_message_id: latest.data[0].id, body: p.borrador, needs_human: true, block_reason: p.motivo, guidance: p.consejo ? { siguiente_mejor_accion: p.consejo } : {}, scheduled_send_at: '9999-12-31T00:00:00Z', countdown_seconds: 300 });
   if (r.error && r.error.code !== '23505') check(r.error);
   return name;
 }

@@ -100,7 +100,7 @@ export function Help({ advisor, admin }: { advisor: boolean; admin: boolean }) {
         </DialogHeader>
         <ul className="help-list">
           <li><strong>Bandeja</strong>Elige un chat para ver sus mensajes y la ficha del cliente. Lo que escribes se conserva en cada chat hasta que cierres o recargues la página.</li>
-          <li><strong>Filtros</strong>«Mías» muestra tus chats o los de tu línea. «Esperando» muestra a quienes aún no tienen respuesta.</li>
+          <li><strong>Filtros</strong>«Mías» muestra tus chats o los de tu línea, incluidos los que Respi te pasó. «Respi» muestra los que Respi está atendiendo sola. «Esperando» muestra a quienes aún no tienen respuesta.</li>
           <li><strong>Notas internas</strong>Solo las ve tu equipo. El cliente nunca las recibe.</li>
           <li><strong>Enviar</strong>Enter envía y Mayús + Enter baja de línea. Un reloj es «enviando», un visto es «enviado» y dos son «entregado». Si dice «No enviado», el cliente no lo recibió.</li>
           <li><strong>Borrador de Respi</strong>Aparece solo cuando escribe un cliente. Envíalo, edítalo o descártalo. Si el contador está encendido y nadie responde a tiempo, se envía. Solo da precios que estén en el inventario.</li>

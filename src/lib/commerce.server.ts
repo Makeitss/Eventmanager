@@ -128,6 +128,12 @@ export async function handOverBySystem(db: Client, chat: { id: string; org_id: s
   return person.data.full_name;
 }
 
+/** Respi atiende sola un chat de su línea: queda a su nombre, así sale en la pestaña Respi y no en «Mías» del asesor. Solo si nadie lo tomó. */
+export async function takeForRespi(db: Client, chatId: string, respi: string, from: string | null) {
+  const q = db.from('conversations').update({ assigned_to: respi }).eq('id', chatId);
+  check((await (from ? q.eq('assigned_to', from) : q.is('assigned_to', null))).error);
+}
+
 // ---------- Ficha del cliente ----------
 export async function updateContact(s: Session, input: ContactInput) {
   const { org, manager } = await actor(s);

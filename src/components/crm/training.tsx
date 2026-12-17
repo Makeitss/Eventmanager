@@ -6,8 +6,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
-import { aloneInput, autoInput, behaviour, emptyBehaviour, exampleInput, keyInput, KINDS, knowledgeInput, MODELS, PROVIDERS, starter, type AloneSettings, type Behaviour, type KnowledgeInput, type Provider, type Reply, type TrainingData } from '@/lib/ai';
-import { getTraining, removeExample, removeKnowledge, saveAiKey, saveAloneMode, saveAutoSend, saveExample, saveKnowledge, saveTraining, testTraining } from '@/lib/ai.functions';
+import { aloneInput, autoInput, behaviour, emptyBehaviour, exampleInput, keyInput, KINDS, lineKeyInput, knowledgeInput, MODELS, PROVIDERS, starter, type AloneSettings, type Behaviour, type KnowledgeInput, type Provider, type Reply, type TrainingData } from '@/lib/ai';
+import { getTraining, removeExample, removeKnowledge, saveAiKey, saveAloneMode, saveAutoSend, saveRespiLineKey, saveExample, saveKnowledge, saveTraining, testTraining } from '@/lib/ai.functions';
 import type { Result } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
 import { shortDate } from '@/lib/crm/commerce';
@@ -76,22 +76,51 @@ function AloneMode({ data, save }: Omit<Part, 'who'>) {
   const request = useServerFn(saveAloneMode); const [form, setForm] = useState<AloneSettings>(data.alone); const [busy, setBusy] = useState(false); const [asking, setAsking] = useState(false);
   const name = (id: string | null) => data.people.find((p) => p.id === id)?.name ?? '';
   const dirty = JSON.stringify(form) !== JSON.stringify(data.alone); const edit = !data.canSetKey || busy;
+  // Quién recibe los chats de una línea si no se elige: su dueño o un miembro, que no sea Respi.
+  const suggested = (l: TrainingData['lines'][number]) => [l.owner, ...l.members].find((x) => x && x !== form.advisorId && data.people.some((p) => p.id === x)) ?? '';
+  const entry = (lineId: string) => form.lines.find((x) => x.lineId === lineId);
+  const setLine = (lineId: string, handoffTo: string | null) => setForm({ ...form, lines: handoffTo === null ? form.lines.filter((x) => x.lineId !== lineId) : entry(lineId) ? form.lines.map((x) => (x.lineId === lineId ? { lineId, handoffTo } : x)) : [...form.lines, { lineId, handoffTo }] });
   async function submit(next: AloneSettings) {
-    const parsed = aloneInput.safeParse(next); if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
-    setBusy(true); if (await save(request({ data: parsed.data }), parsed.data.enabled ? `Respi atiende sola los chats de ${name(parsed.data.advisorId)}` : 'Guardado. Respi no atiende sola.')) setForm(parsed.data); setBusy(false);
+    // Con líneas elegidas, la persona única de la forma anterior ya no se usa.
+    const parsed = aloneInput.safeParse(next.lines.length ? { ...next, handoffTo: null } : next);
+    if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
+    if (parsed.data.lines.some((l) => !l.handoffTo)) { toast.error('Elige a quién pasa los chats cada línea.'); return; }
+    setBusy(true); if (await save(request({ data: parsed.data }), parsed.data.enabled ? `Respi atiende sola ${parsed.data.lines.length ? `${parsed.data.lines.length} ${parsed.data.lines.length === 1 ? 'línea' : 'líneas'}` : 'sus líneas'}` : 'Guardado. Respi no atiende sola.')) setForm(parsed.data); setBusy(false);
   }
-  const person = (value: string | null, set: (id: string | null) => void, label: string) => <label>{label}<select disabled={edit} value={value ?? ''} onChange={(e) => set(e.target.value || null)}><option value="">Elige una persona…</option>{data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>;
-  return <Section title="Respi atiende sola" hint="En los chats de la cuenta que elijas, Respi responde sin esperar a nadie. Lo que no puede resolver se lo pasa a otra persona." action={<label className="training-switch"><Switch checked={data.alone.enabled} disabled={edit} aria-label="Respi atiende sola" onCheckedChange={(on) => (on ? setAsking(true) : void submit({ ...form, enabled: false }))}/>{data.alone.enabled ? 'Encendido' : 'Apagado'}</label>}>
+  const people = data.people.filter((p) => p.id !== form.advisorId);
+  const lineNames = form.lines.map((l) => data.lines.find((x) => x.id === l.lineId)?.name).filter(Boolean).join(', ');
+  return <Section title="Respi atiende sola" hint="Elige las líneas donde Respi responde sin esperar a nadie. Lo que no puede resolver se lo pasa al asesor de esa línea." action={<label className="training-switch"><Switch checked={data.alone.enabled} disabled={edit} aria-label="Respi atiende sola" onCheckedChange={(on) => (on ? setAsking(true) : void submit({ ...form, enabled: false }))}/>{data.alone.enabled ? 'Encendido' : 'Apagado'}</label>}>
     <div className="member-form">
-      {person(form.advisorId, (advisorId) => setForm({ ...form, advisorId }), 'Cuenta de Respi')}
-      {person(form.handoffTo, (handoffTo) => setForm({ ...form, handoffTo }), 'Le pasa los chats a')}
+      <label>Cuenta de Respi<select disabled={edit} value={form.advisorId ?? ''} onChange={(e) => setForm({ ...form, advisorId: e.target.value || null })}><option value="">Elige una persona…</option>{data.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <div className="alone-lines">
+        <strong>Líneas que atiende</strong>
+        {!data.lines.length && <p className="training-help">Todavía no hay líneas.</p>}
+        {data.lines.map((l) => { const on = entry(l.id); return <div key={l.id} className="alone-line">
+          <label className="check-row"><input type="checkbox" disabled={edit || !form.advisorId} checked={!!on} onChange={(e) => setLine(l.id, e.target.checked ? suggested(l) : null)}/>{l.name}</label>
+          {on && <label>Pasa los chats a<select disabled={edit} value={on.handoffTo} onChange={(e) => setLine(l.id, e.target.value)}><option value="">Elige una persona…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+          {on && data.alone.advisorId && data.alone.advisorId === form.advisorId && <LineKey line={l} canSet={data.canSetKey} save={save}/>}
+        </div>; })}
+        {!form.lines.length && form.handoffTo && <p className="training-help">Ahora atiende todas las líneas de {name(form.advisorId) || 'Respi'} y pasa los chats a {name(form.handoffTo)}. Elige las líneas para que cada una pase sus chats a su propio asesor.</p>}
+      </div>
       <div className="auto-row"><label>Responde entre <input type="number" min={15} max={600} disabled={edit} value={form.minSeconds || ''} onChange={(e) => setForm({ ...form, minSeconds: Number(e.target.value) })}/> y <input type="number" min={15} max={900} disabled={edit} value={form.maxSeconds || ''} onChange={(e) => setForm({ ...form, maxSeconds: Number(e.target.value) })}/> segundos</label></div>
       <label className="training-field"><span>Mensaje al pasar el chat<em>{form.message.length} / 300</em></span><textarea rows={2} maxLength={300} disabled={edit} placeholder="Si lo dejas vacío, no le escribe nada al cliente" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}/></label>
       {dirty && <div className="training-save"><Button disabled={busy} onClick={() => void submit({ ...form, enabled: data.alone.enabled })}>Guardar</Button></div>}
     </div>
-    <p className="training-help">Pasa el chat cuando el cliente pregunta por un equipo que no está en el inventario o que no hay, habla de pagos, cuotas o separar, pide una persona o pregunta si es un bot, reclama, o cuando Respi no tiene el dato. Quien lo recibe ve la línea de Respi, el borrador y una nota con el motivo. Si una persona toma el chat, Respi vuelve a ser su copiloto.</p>
-    <Dialog open={asking} onOpenChange={setAsking}><DialogContent><DialogHeader><DialogTitle>Respi atenderá sola</DialogTitle><DialogDescription>Respi les escribirá a los clientes de {name(form.advisorId) || 'la cuenta elegida'} sin que una persona lea antes, entre {form.minSeconds} y {form.maxSeconds} segundos después de cada mensaje. Lo que no pueda resolver lo recibirá {name(form.handoffTo) || 'la persona elegida'}.</DialogDescription></DialogHeader><DialogFooter className="gap-2"><Button variant="outline" onClick={() => setAsking(false)}>Cancelar</Button><Button onClick={() => { setAsking(false); void submit({ ...form, enabled: true }); }}>Encender</Button></DialogFooter></DialogContent></Dialog>
+    <p className="training-help">Los chats que atiende Respi salen en la pestaña «Respi» de la Bandeja del asesor de esa línea. Cuando Respi pasa un chat (pago, persona, reclamo, descuento, un equipo que no hay o un dato que no tiene), el chat queda a nombre de ese asesor y le aparece en «Mías», con el borrador y una nota con el motivo. La clave de Groq de una línea reparte las consultas: si no tiene, usa la de la cuenta de Respi o la general.</p>
+    <Dialog open={asking} onOpenChange={setAsking}><DialogContent><DialogHeader><DialogTitle>Respi atenderá sola</DialogTitle><DialogDescription>Respi les escribirá a los clientes de {lineNames ? `las líneas ${lineNames}` : 'las líneas de la cuenta elegida'} sin que una persona lea antes, entre {form.minSeconds} y {form.maxSeconds} segundos después de cada mensaje. Lo que no pueda resolver pasará al asesor de cada línea. Los chats de esas líneas que no son de nadie quedarán a nombre de Respi.</DialogDescription></DialogHeader><DialogFooter className="gap-2"><Button variant="outline" onClick={() => setAsking(false)}>Cancelar</Button><Button onClick={() => { setAsking(false); void submit({ ...form, enabled: true }); }}>Encender</Button></DialogFooter></DialogContent></Dialog>
   </Section>;
+}
+/** Clave de Groq propia de una línea de Respi. Se comprueba antes de guardarla y nunca se vuelve a mostrar. */
+function LineKey({ line, canSet, save }: { line: TrainingData['lines'][number]; canSet: boolean; save: Save }) {
+  const request = useServerFn(saveRespiLineKey); const [key, setKey] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  async function submit(value: string | null) {
+    const parsed = lineKeyInput.safeParse({ lineId: line.id, key: value });
+    if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa la clave.'); return; }
+    setError(''); setBusy(true); const ok = await save(request({ data: parsed.data }), value ? `Groq aceptó la clave de ${line.name}` : 'Clave de la línea eliminada'); setBusy(false); if (ok) setKey('');
+  }
+  return <div className="key-row"><div><strong>Clave de Groq de esta línea</strong><span className={line.hasKey ? 'online-label' : 'offline-label'}>{line.hasKey ? 'Propia' : 'Usa la de Respi'}</span></div>
+    {canSet && <form className="key-form" onSubmit={(e) => { e.preventDefault(); void submit(key); }}><input type="password" autoComplete="off" aria-label={`Clave de Groq de ${line.name}`} placeholder={line.hasKey ? 'Escribe otra para reemplazarla' : 'gsk_…'} value={key} onChange={(e) => setKey(e.target.value)}/><Button type="submit" disabled={busy || !key.trim()}><KeyRound size={15}/>{busy ? 'Comprobando…' : 'Guardar'}</Button>{line.hasKey && <Button type="button" variant="outline" disabled={busy} onClick={() => void submit(null)}>Quitar</Button>}</form>}
+    {error && <div role="alert" className="form-error">{error}</div>}</div>;
 }
 
 const FIELDS: [keyof Behaviour & string, string, string, number, number][] = [

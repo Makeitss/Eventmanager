@@ -29,7 +29,9 @@ const waitingMinutes = (since: string | null, stored: number | null, config: Con
 // ---------- Ajustes del equipo ----------
 type Rules = Pick<Required<Config>, 'sla_minutes' | 'cold_after_hours'> & { business_hours: { start: string; end: string; days: number[] } };
 export interface AlertRules { enabled: boolean; onlyBusinessHours: boolean; waitMinutes: number; repeatMinutes: number; ignoreAfterHours: number; staleLineMinutes: number }
-export interface OrgSettings { config: Rules; alerts: AlertRules; retentionDays: number; pausedLines: string[] }
+/** Respi atiende sola: su cuenta y, si se eligieron, sus líneas (vacío = todas las suyas). */
+export interface RespiAlone { advisorId: string; lines: string[] }
+export interface OrgSettings { config: Rules; alerts: AlertRules; retentionDays: number; pausedLines: string[]; respi: RespiAlone | null }
 const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
 const orgSettings = (userId: string | undefined) => queryOptions({
   queryKey: ['crm-org', userId], staleTime: 5 * 60_000,
@@ -37,6 +39,7 @@ const orgSettings = (userId: string | undefined) => queryOptions({
     const r = await supabase.from('org_settings').select('business_hours,sla_minutes,cold_after_hours,retention_days,alerts,ai').single();
     if (r.error) throw r.error;
     const hours = record(r.data.business_hours); const a = record(r.data.alerts); const base = DEFAULT_CONFIG.business_hours; const lines = record(r.data.ai)['paused_lines'];
+    const alone = record(record(r.data.ai)['alone']); const chosen = Array.isArray(alone['lines']) ? alone['lines'].map((l) => record(l)['lineId']).filter((x): x is string => typeof x === 'string') : [];
     const amount = (key: 'wait_minutes' | 'repeat_minutes' | 'ignore_after_hours' | 'stale_line_minutes') => (typeof a[key] === 'number' ? a[key] : ALERT_DEFAULTS[key]);
     return {
       config: {
@@ -45,6 +48,7 @@ const orgSettings = (userId: string | undefined) => queryOptions({
       },
       alerts: { enabled: a['enabled'] !== false, onlyBusinessHours: a['only_business_hours'] !== false, waitMinutes: amount('wait_minutes'), repeatMinutes: amount('repeat_minutes'), ignoreAfterHours: amount('ignore_after_hours'), staleLineMinutes: amount('stale_line_minutes') },
       retentionDays: r.data.retention_days ?? 730, pausedLines: Array.isArray(lines) ? lines.filter((x): x is string => typeof x === 'string') : [],
+      respi: alone['enabled'] === true && typeof alone['advisorId'] === 'string' ? { advisorId: alone['advisorId'], lines: chosen } : null,
     };
   },
 });
@@ -112,7 +116,7 @@ export function useLines() {
 }
 
 // ---------- Conversaciones ----------
-export type Filter = 'Todas' | 'Mías' | 'Esperando' | 'Sin leer' | 'Frías';
+export type Filter = 'Todas' | 'Mías' | 'Respi' | 'Esperando' | 'Sin leer' | 'Frías';
 export interface View { filter?: Filter; lineId?: string; search?: string; limit?: number; chat?: string; /** Bandeja: sin los chats de líneas con la sesión cerrada o eliminadas. */ inbox?: boolean; sort?: 'puntaje' | 'prioridad'; minScore?: number }
 const CLOSED = ['Venta cerrada', 'Perdido'];
 
@@ -123,9 +127,11 @@ export function useConversations(view: View = {}, enabled = true) {
   const client = useQueryClient();
   const lines = useLines();
   const mineIds = view.filter === 'Mías' ? lines.filter((l) => l.mine).map((l) => l.id) : [];
+  // Los chats que atiende Respi van en su propia pestaña de la Bandeja, no mezclados con los demás.
+  const org = useOrgSettings(); const respi = view.inbox ? org?.respi?.advisorId ?? null : null;
   const limit = view.limit ?? 500;
   const query = useQuery({
-    queryKey: ['crm-conversations', user?.id, viewAs?.id, { ...view, limit, mineIds }], enabled: !!user && profileReady && enabled, refetchInterval,
+    queryKey: ['crm-conversations', user?.id, viewAs?.id, { ...view, limit, mineIds, respi }], enabled: !!user && profileReady && enabled, refetchInterval,
     // Al filtrar o buscar se conserva la lista anterior mientras llega la nueva; nunca la de otro usuario.
     placeholderData: (previous, previousQuery) => (!view.chat && previousQuery?.queryKey[1] === user?.id && previousQuery?.queryKey[2] === viewAs?.id ? keepPreviousData(previous) : undefined),
     queryFn: async () => {
@@ -134,6 +140,9 @@ export function useConversations(view: View = {}, enabled = true) {
       const belongsTo = (id: string, lineIds: string[]) => { request = lineIds.length ? request.or(`assigned_to.eq.${id},line_id.in.(${lineIds.join(',')})`) : request.eq('assigned_to', id); };
       if (viewAs) belongsTo(viewAs.id, viewAs.lineIds);
       else if (view.filter === 'Mías') belongsTo(user!.id, mineIds);
+      if (view.filter === 'Respi') request = respi ? request.eq('assigned_to', respi) : request.eq('id', '00000000-0000-0000-0000-000000000000');
+      // Al buscar se encuentra todo; si no, lo de Respi solo sale en su pestaña.
+      else if (respi && !view.chat && !(view.search ?? '').trim()) request = request.or(`assigned_to.is.null,assigned_to.neq.${respi}`);
       if (view.filter === 'Esperando') request = request.eq('waiting', true);
       if (view.filter === 'Sin leer') request = request.gt('unread_count', 0);
       if (view.filter === 'Frías') request = request.or('cold.eq.true,temperature.eq.frío');

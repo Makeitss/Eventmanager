@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { adviceInput, aloneInput, autoInput, chatAiInput, discardInput, draftIdInput, exampleInput, itemInput, keyInput, knowledgeInput, profileInput, sendDraftInput, suggestInput, testInput } from './ai';
+import { adviceInput, aloneInput, autoInput, lineKeyInput, chatAiInput, discardInput, draftIdInput, exampleInput, itemInput, keyInput, knowledgeInput, profileInput, sendDraftInput, suggestInput, testInput } from './ai';
 import type { Result } from './commerce';
 
 type Server = typeof import('./ai.server');
@@ -53,3 +53,5 @@ export const saveAutoSend = createServerFn({ method: 'POST' }).middleware([requi
   .validator((d: unknown) => autoInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.saveAuto(s, data)));
 export const saveAloneMode = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => aloneInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.saveAlone(s, data)));
+export const saveRespiLineKey = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => lineKeyInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.saveLineKey(s, data.lineId, data.key)));

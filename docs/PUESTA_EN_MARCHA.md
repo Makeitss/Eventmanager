@@ -101,7 +101,9 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 ### Respi atiende sola (opcional)
 
 1. En **Equipo**, crea la cuenta de Respi y asígnale su línea. En **Líneas**, crea y vincula esa línea con los envíos activados.
-2. En **Entrenamiento IA → General**, abre «Respi atiende sola», elige la cuenta de Respi y a quién le pasa los chats (Daniel), y enciéndelo. Esa persona queda como miembro de la línea de Respi para poder escribir en ella.
+2. En **Entrenamiento IA → General**, abre «Respi atiende sola», elige la cuenta de Respi, marca las líneas que atiende y, en cada una, el asesor que recibe sus chats. Guarda y enciéndelo. Respi y ese asesor quedan como miembros de la línea, y los chats sin dueño de esa línea pasan a Respi.
+   - Opcional: en cada línea, una **clave de Groq** propia para repartir las consultas. Si no tiene, usa la de la cuenta de Respi o la general.
+   - En la Bandeja, el asesor ve lo que atiende Respi en la pestaña **Respi**, y lo que Respi le pasó en **Mías**.
 3. Copia los textos de [ENTRENAMIENTO_RESPI.md](ENTRENAMIENTO_RESPI.md) y pruébalos en el probador de la pestaña de Respi.
 4. Sube el límite de envíos por hora: en **Líneas**, el «Máximo por hora» de la línea de Respi, y en el servidor del puente `MAX_SENDS_PER_HOUR` (viene en 40). Cada respuesta y cada aviso de traspaso cuentan.
 5. Respi atiende sola solo mientras el puente está en línea: el pulso del puente es su reloj.

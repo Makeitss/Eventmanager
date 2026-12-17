@@ -51,21 +51,40 @@ describe('cuándo Respi sola pasa el chat sin preguntarle a la IA', async () => 
 
 describe('qué chats atiende Respi sola', async () => {
   const { isAlone } = await import('@/lib/ai-autopilot.server');
+  const { handoffFor } = await import('@/lib/ai-alone.server');
   const respi = 'r', daniel = 'd', owner = 'o';
   const solo = { ...ALONE_DEFAULT, enabled: true, advisorId: respi, handoffTo: daniel };
-  const ctx = (respiLine: boolean, lineAdvisor: string | null = owner) => ({ line: { id: 'l', org_id: 'x' }, lineAdvisor, respiLine, auto: false, solo });
-  it('en una línea donde Respi es miembro, los chats que quedaron del dueño son de Respi', () => {
-    expect(isAlone(ctx(true), owner)).toBe(true);
-    expect(isAlone(ctx(true), null)).toBe(true);
-    expect(isAlone(ctx(true), respi)).toBe(true);
+  const ctx = (handoffTo: string | null, lineAdvisor: string | null = owner) => ({ line: { id: 'l', org_id: 'x' }, lineAdvisor, respiLine: !!handoffTo, handoffTo, auto: false, solo });
+  it('en una línea de Respi, los chats a su nombre, sin asignar o que quedaron del dueño son suyos', () => {
+    expect(isAlone(ctx(daniel), respi)).toBe(true);
+    expect(isAlone(ctx(daniel), null)).toBe(true);
+    expect(isAlone(ctx(daniel), owner)).toBe(true);
   });
-  it('si se le pasó a Daniel u otra persona, vuelve a ser copiloto', () => {
-    expect(isAlone(ctx(true), daniel)).toBe(false);
-    expect(isAlone(ctx(true), 'otra')).toBe(false);
+  it('si se le pasó al asesor de la línea u otra persona lo tomó, vuelve a ser copiloto', () => {
+    expect(isAlone(ctx(daniel), daniel)).toBe(false);
+    expect(isAlone(ctx(daniel), 'otra')).toBe(false);
+    // El dueño de la línea es quien recibe los chats: lo que está a su nombre es suyo, no de Respi.
+    expect(isAlone(ctx(daniel, daniel), daniel)).toBe(false);
   });
-  it('en otras líneas solo atiende lo asignado a Respi', () => {
-    expect(isAlone(ctx(false), owner)).toBe(false);
-    expect(isAlone(ctx(false), respi)).toBe(true);
-    expect(isAlone({ ...ctx(true), solo: null }, owner)).toBe(false);
+  it('fuera de sus líneas no atiende nada', () => {
+    expect(isAlone(ctx(null), respi)).toBe(false);
+    expect(isAlone({ ...ctx(daniel), solo: null }, null)).toBe(false);
+  });
+  it('cada línea pasa sus chats a su propio asesor', () => {
+    const a = { ...solo, handoffTo: null, lines: [{ lineId: 'l1', handoffTo: daniel }, { lineId: 'l2', handoffTo: 'liliana' }] };
+    expect(handoffFor(a, { id: 'l1', advisor_id: respi, members: [] })).toBe(daniel);
+    expect(handoffFor(a, { id: 'l2', advisor_id: daniel, members: [respi] })).toBe('liliana');
+    expect(handoffFor(a, { id: 'l3', advisor_id: respi, members: [] })).toBe(null);
+  });
+  it('la forma anterior sigue igual: una persona para todas las líneas donde está Respi', () => {
+    expect(handoffFor(solo, { id: 'l1', advisor_id: owner, members: [respi] })).toBe(daniel);
+    expect(handoffFor(solo, { id: 'l2', advisor_id: owner, members: [] })).toBe(null);
+  });
+  it('pide al menos una línea con su asesor, distinto de Respi', () => {
+    const a = '11111111-1111-4111-8111-111111111111', b = '22222222-2222-4222-8222-222222222222', l = '33333333-3333-4333-8333-333333333333';
+    expect(aloneInput.safeParse({ ...ALONE_DEFAULT, enabled: true, advisorId: a, lines: [{ lineId: l, handoffTo: b }] }).success).toBe(true);
+    expect(aloneInput.safeParse({ ...ALONE_DEFAULT, enabled: true, advisorId: a, lines: [{ lineId: l, handoffTo: a }] }).success).toBe(false);
+    expect(aloneInput.safeParse({ ...ALONE_DEFAULT, enabled: true, advisorId: a, lines: [{ lineId: l, handoffTo: b }, { lineId: l, handoffTo: b }] }).success).toBe(false);
+    expect(aloneInput.safeParse({ ...ALONE_DEFAULT, enabled: true, advisorId: a, lines: [] }).success).toBe(false);
   });
 });

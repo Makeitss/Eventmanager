@@ -121,7 +121,9 @@ async function saveConversation(db: Client, line: IngestLine, who: Person, fromC
   if (!conversation) {
     const owner = await db.from('whatsapp_lines').select('advisor_id').eq('id', line.id).single();
     check(owner.error);
-    const r = await db.from('conversations').insert({ org_id: line.org_id, line_id: line.id, contact_id: contactId, chat_id: who.chat_id, assigned_to: owner.data!.advisor_id, is_new: true }).select('id,contact_id').single();
+    // En una línea donde Respi atiende sola, el chat nace a su nombre: lo ve en su pestaña y no en «Mías» del asesor.
+    const respi = await (await import('./ai-alone.server')).respiOf(db, line.org_id, line.id);
+    const r = await db.from('conversations').insert({ org_id: line.org_id, line_id: line.id, contact_id: contactId, chat_id: who.chat_id, assigned_to: respi ?? owner.data!.advisor_id, is_new: true }).select('id,contact_id').single();
     if (!isDuplicate(r.error)) { check(r.error); return r.data!.id; }
     conversation = await find();
     if (!conversation) throw new Error('Conversación duplicada no encontrada');

@@ -23,8 +23,8 @@ async function cipherKey() {
   const base = await crypto.subtle.importKey('raw', bytes(secret), 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: bytes('respondo'), info: bytes('ai-api-key') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-/** `informes`: clave de Groq solo para la sección Análisis. */
-export type Stored = Keys & { informes?: string };
+/** `informes`: clave de Groq solo para la sección Análisis. `lines`: en la cuenta de Respi, una clave de Groq por línea. */
+export type Stored = Keys & { informes?: string; lines?: Record<string, string> };
 export async function encryptKeys(keys: Stored) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return `v1:${toB64(iv)}:${toB64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cipherKey(), bytes(JSON.stringify(keys)))))}`;
@@ -34,7 +34,7 @@ export async function decryptKeys(stored: string | null | undefined): Promise<St
   const [version, iv, data] = stored.split(':');
   try {
     if (version !== 'v1' || !iv || !data) throw new Error('formato');
-    return z.object({ groq: z.string().optional(), nvidia: z.string().optional(), informes: z.string().optional() }).parse(JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv) }, await cipherKey(), fromB64(data))))) as Stored;
+    return z.object({ groq: z.string().optional(), nvidia: z.string().optional(), informes: z.string().optional(), lines: z.record(z.string(), z.string()).optional() }).parse(JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv) }, await cipherKey(), fromB64(data))))) as Stored;
   } catch {
     throw new AiError('Las claves de IA guardadas ya no se pueden leer. Vuelve a escribirlas en Entrenamiento IA.');
   }
@@ -45,11 +45,13 @@ export async function findProfile(db: Client, org: string, advisorId: string | n
   check(r.error);
   return r.data?.[0] ?? null;
 }
-/** La clave propia del asesor manda sobre la general, y esta sobre la del servidor. */
-async function keysOf(general: Profile | null, own: Profile | null): Promise<Keys> {
+/** La clave de la línea (Respi sola) manda sobre la propia del asesor, esta sobre la general, y esta sobre la del servidor. */
+async function keysOf(general: Profile | null, own: Profile | null, lineId?: string): Promise<Keys> {
   const [g, o] = await Promise.all([decryptKeys(general?.api_key_secret_ref), decryptKeys(own?.api_key_secret_ref)]);
   const keys: Keys = {};
   for (const p of PROVIDERS) { const k = o[p] ?? g[p] ?? process.env[`${p.toUpperCase()}_API_KEY`]; if (k) keys[p] = k; }
+  const line = lineId ? o.lines?.[lineId] : undefined;
+  if (line) keys.groq = line;
   return keys;
 }
 export async function loadKeys(db: Client, org: string, advisorId: string | null): Promise<Keys> {
@@ -172,12 +174,12 @@ async function verify(keys: Keys, facts: string, talk: string, reply: string, ad
 }
 
 /** Todo lo que Respi puede saber de este chat: entrenamiento, inventario relacionado y conversación. */
-async function prepare(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[], asked = '', alone = false) {
+async function prepare(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[], asked = '', alone = false, lineId?: string) {
   const [general, own] = await Promise.all([findProfile(db, org, null), advisorId ? findProfile(db, org, advisorId) : null]);
   if (general?.enabled === false) throw new AiError('La IA está pausada para todo el equipo.');
   if (own?.enabled === false) throw new AiError('La IA de este asesor está pausada.');
   const profile = own ?? general;
-  const keys = await keysOf(general, own);
+  const keys = await keysOf(general, own, alone ? lineId : undefined);
   const ids = [own?.id, general?.id].filter((x): x is string => !!x);
   const [knowledge, examples, version] = await Promise.all([
     ids.length ? db.from('ai_knowledge_items').select('title,content').in('profile_id', ids).eq('enabled', true).order('title').limit(500) : { data: [], error: null },
@@ -233,8 +235,8 @@ async function prepare(db: Client, org: string, advisorId: string | null, turns:
   return { keys, model, versionId: version.data?.[0]?.id ?? null, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers };
 }
 
-export async function write(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[], alone = false): Promise<Written> {
-  return alone ? writeAlone(db, org, advisorId, turns, customer, inventory) : writeDraft(db, org, advisorId, turns, customer, instruction, inventory);
+export async function write(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[], alone = false, lineId?: string): Promise<Written> {
+  return alone ? writeAlone(db, org, advisorId, turns, customer, inventory, lineId) : writeDraft(db, org, advisorId, turns, customer, instruction, inventory);
 }
 
 /** Lo que el cliente escribió desde la última respuesta del negocio. */
@@ -314,8 +316,8 @@ export function mustHandOff(fresh: string, matched: Product[]): Exclude<Handoff,
  * Pasa el chat a una persona solo si el cliente lo necesita (mustHandOff o lo que decida la IA) o si ningún texto
  * se pudo respaldar. Si la IA no está disponible lanza AiError: no se pasa el chat, se reintenta en el próximo pulso.
  */
-async function writeAlone(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[]): Promise<Written> {
-  const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers } = await prepare(db, org, advisorId, turns, customer, inventory, '', true);
+async function writeAlone(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[], lineId?: string): Promise<Written> {
+  const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers } = await prepare(db, org, advisorId, turns, customer, inventory, '', true, lineId);
   const system = `${fixed}\n\n${facts}`
     + (samples.length ? `\n\nASÍ RESPONDE BIEN ESTE NEGOCIO (imita el estilo; sus datos no valen para este cliente):\n${samples.map((e) => `Cliente: ${clean(e.customer_message)}\nRespuesta: ${clean(e.ideal_reply)}`).join('\n---\n')}` : '')
     + client;

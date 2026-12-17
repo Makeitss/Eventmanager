@@ -57,25 +57,30 @@ const toBehaviour = (p: Profile): Behaviour => ({
 
 export async function loadTraining(s: Session): Promise<TrainingData> {
   const { org, admin } = await trainer(s);
-  const [people, profiles, knowledge, examples, settings, alone] = await Promise.all([
+  const [people, profiles, knowledge, examples, settings, alone, lines] = await Promise.all([
     s.admin.from('profiles').select('id,full_name,active').eq('org_id', org).order('full_name'),
     s.admin.from('ai_training_profiles').select('*').eq('org_id', org).order('created_at'),
     s.admin.from('ai_knowledge_items').select('id,profile_id,kind,title,content,enabled').eq('org_id', org).neq('kind', 'inventory').order('title').limit(500),
     s.admin.from('ai_examples').select('id,profile_id,customer_message,ideal_reply').eq('org_id', org).order('created_at').limit(300),
     s.admin.from('org_settings').select('global_auto_send_enabled').eq('org_id', org).single(),
     readAlone(s.admin, org),
+    s.admin.from('whatsapp_lines').select('id,display_name,phone,advisor_id,line_members(user_id)').eq('org_id', org).is('deleted_at', null).order('display_name'),
   ]);
-  check(people.error ?? profiles.error ?? knowledge.error ?? examples.error ?? settings.error);
+  check(people.error ?? profiles.error ?? knowledge.error ?? examples.error ?? settings.error ?? lines.error);
   const rows = profiles.data ?? [];
   const versions = rows.length ? await s.admin.from('ai_prompt_versions').select('id,profile_id,version,snapshot,created_by,created_at').in('profile_id', rows.map((p) => p.id)).order('version', { ascending: false }).limit(100) : { data: [], error: null };
   check(versions.error);
   const keys = await Promise.all(rows.map((p) => decryptKeys(p.api_key_secret_ref).catch(() => ({} as Awaited<ReturnType<typeof decryptKeys>>))));
   const general = rows.find((p) => p.advisor_id === null && p.line_id === null);
+  // Qué líneas tienen su propia clave de Groq para Respi. Nunca se devuelve la clave.
+  const respiAt = rows.findIndex((p) => !!alone.advisorId && p.advisor_id === alone.advisorId);
+  const lineKeys = respiAt >= 0 ? Object.keys(keys[respiAt]!.lines ?? {}) : [];
   const owner = new Map(rows.map((p) => [p.id, p.advisor_id]));
   const advisorOf = (profileId: string | null) => (profileId ? owner.get(profileId) ?? null : null);
   return {
     canSetKey: admin, serverKeys: { groq: !!process.env['GROQ_API_KEY'], nvidia: !!process.env['NVIDIA_API_KEY'] },
     alone,
+    lines: (lines.data ?? []).map((l) => ({ id: l.id, name: (l.display_name ?? l.phone ?? 'Línea').split(' · ')[0]!, owner: l.advisor_id, members: (l.line_members ?? []).map((m) => m.user_id), hasKey: lineKeys.includes(l.id) })),
     auto: { enabled: settings.data!.global_auto_send_enabled && general?.auto_send_enabled === true, minutes: Math.max(1, Math.round((general?.countdown_seconds ?? 300) / 60)), businessOnly: general?.auto_send_business_hours_only === true },
     people: (people.data ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name })),
     profiles: rows.map((p, i) => ({ ...toBehaviour(p), id: p.id, advisorId: p.advisor_id, keys: { groq: !!keys[i]!.groq, nvidia: !!keys[i]!.nvidia } })),
@@ -111,6 +116,25 @@ export async function saveKey(s: Session, advisorId: string | null, provider: Pr
   if (key) keys[provider] = key; else delete keys[provider];
   check((await s.admin.from('ai_training_profiles').update({ api_key_secret_ref: Object.keys(keys).length ? await encryptKeys(keys) : null, updated_at: new Date().toISOString() }).eq('id', profile.id)).error);
   await audit(s, org, key ? 'ai_key_saved' : 'ai_key_removed', profile.id, { provider });
+  return null;
+}
+/** Clave de Groq de una línea de Respi. Se guarda cifrada en el perfil de la cuenta de Respi y solo se usa cuando atiende sola. */
+export async function saveLineKey(s: Session, lineId: string, key: string | null) {
+  const { org, admin } = await trainer(s);
+  if (!admin) throw new AiError('Solo un administrador puede cambiar la clave.');
+  const alone = await readAlone(s.admin, org);
+  if (!alone.advisorId) throw new AiError('Primero elige la cuenta de Respi.');
+  const line = await s.admin.from('whatsapp_lines').select('id').eq('id', lineId).eq('org_id', org).is('deleted_at', null).maybeSingle();
+  check(line.error);
+  if (!line.data) throw new AiError('La línea ya no existe.');
+  if (key) await testKey('groq', key); // Solo se guarda si funciona.
+  const profile = await ensureProfile(s, org, alone.advisorId);
+  const keys = await decryptKeys(profile.api_key_secret_ref).catch(() => ({} as Awaited<ReturnType<typeof decryptKeys>>));
+  const lines = { ...(keys.lines ?? {}) };
+  if (key) lines[lineId] = key; else delete lines[lineId];
+  const { lines: _old, ...rest } = keys; const next = Object.keys(lines).length ? { ...rest, lines } : rest;
+  check((await s.admin.from('ai_training_profiles').update({ api_key_secret_ref: Object.keys(next).length ? await encryptKeys(next) : null, updated_at: new Date().toISOString() }).eq('id', profile.id)).error);
+  await audit(s, org, key ? 'ai_line_key_saved' : 'ai_line_key_removed', profile.id, { line: lineId });
   return null;
 }
 async function audit(s: Session, org: string, action: string, id: string, meta: Record<string, string | number | boolean>) {
@@ -172,8 +196,10 @@ export async function tryReply(s: Session, advisorId: string | null, turns: Turn
   const solo = !!advisorId && alone.advisorId === advisorId;
   const result = (await write(s.admin, org, advisorId, turns, null, '', await listProducts(s.admin, org), solo)).result;
   if (!solo || !result.needsHuman) return result;
-  const to = alone.handoffTo ? await s.admin.from('profiles').select('full_name').eq('id', alone.handoffTo).maybeSingle() : null;
-  return { ...result, handoff: to?.data?.full_name ?? 'una persona del equipo' };
+  // Con líneas elegidas, cada una tiene su asesor: el probador no está en ninguna línea.
+  const one = alone.lines.length ? null : alone.handoffTo;
+  const to = one ? await s.admin.from('profiles').select('full_name').eq('id', one).maybeSingle() : null;
+  return { ...result, handoff: to?.data?.full_name ?? 'el asesor de la línea' };
 }
 
 // ---------- Borradores ----------
@@ -223,7 +249,8 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   };
   if (chat.contacts?.do_not_contact) { if (o.userId) throw new AiError('Este cliente pidió no ser contactado.'); return blocked('Este cliente pidió no ser contactado.', {}, true); }
   if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`, { siguiente_mejor_accion: 'Ábrelo en el WhatsApp de la línea. Si me cuentas qué dice con «Pedir consejo», te ayudo a responderle.' });
-  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await listProducts(db, chat.org_id), o.alone === true);
+  // Sola, cada línea puede tener su propia clave de Groq: así las consultas se reparten.
+  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await listProducts(db, chat.org_id), o.alone === true, chat.line_id);
   if ((await latestMessage(db, conversationId)) !== rows[0]!.id) { if (o.userId) throw new AiError('Llegó un mensaje nuevo mientras se redactaba. Pide el borrador otra vez.'); return null; }
   const guidance = { siguiente_mejor_accion: result.nextStep, datos_que_faltan: result.missing };
   if (result.silent) return blocked(result.reason, guidance);
