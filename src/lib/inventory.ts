@@ -179,6 +179,64 @@ export function matchProducts<T extends ProductData>(messages: string[], items: 
   const best = scored[0]?.score ?? 0;
   return scored.filter((s) => s.score >= best * 0.55).slice(0, limit).map((s) => s.item);
 }
+// ---------- Lo que hay, aunque el cliente no diga el nombre ----------
+/** Tipos de producto: cómo los dice el cliente y qué palabras traen sus nombres. Un «celular para fotos» no nombra ningún modelo. */
+export const KINDS: { label: string; asks: RegExp; names: string[] }[] = [
+  { label: 'Celulares', asks: /\b(?:celular|celulares|cel|telefono|telefonos|smartphone|smartphones|movil|moviles|iphone|android)\b/, names: ['iphone', 'samsung', 'galaxy', 'xiaomi', 'redmi', 'poco', 'motorola', 'moto', 'honor', 'oppo', 'realme', 'tecno', 'infinix', 'huawei', 'pixel', 'vivo', 'zte', 'nokia', 'oneplus', 'nothing', 'celular', 'telefono', 'smartphone'] },
+  { label: 'Consolas', asks: /\b(?:consola|consolas|videojuegos?|play|nintendo|switch|xbox|playstation)\b/, names: ['nintendo', 'switch', 'playstation', 'ps5', 'ps4', 'xbox', 'consola', 'steam'] },
+  { label: 'Computadores', asks: /\b(?:portatil|portatiles|computador|computadores|laptop|pc|macbook)\b/, names: ['macbook', 'laptop', 'portatil', 'lenovo', 'asus', 'acer', 'dell', 'hp', 'computador', 'imac'] },
+  { label: 'Tablets', asks: /\b(?:tablet|tablets|tableta|ipad)\b/, names: ['ipad', 'tablet', 'tableta', 'tab'] },
+  { label: 'Relojes', asks: /\b(?:reloj|relojes|smartwatch|watch)\b/, names: ['watch', 'reloj', 'smartwatch', 'band'] },
+  { label: 'Audio', asks: /\b(?:audifonos?|auriculares|airpods|parlantes?|buds)\b/, names: ['airpods', 'buds', 'audifono', 'headphones', 'parlante', 'jbl', 'beats'] },
+];
+/** El tipo de un producto, por su categoría o su nombre. */
+export function kindOf(p: ProductData) {
+  const own = new Set(tokens(`${p.name} ${p.category}`));
+  return KINDS.find((k) => tokens(k.label).some((w) => own.has(w)) || k.names.some((w) => own.has(w)))?.label ?? null;
+}
+/** Los tipos de producto que nombra el cliente. */
+export const kindsAsked = (text: string) => KINDS.filter((k) => k.asks.test(plain(text))).map((k) => k.label);
+const shortName = (name: string) => name.replace(/\b\d{2,4}\s*(?:gb|tb|g)\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+/**
+ * Lo que sí hay, agrupado por tipo y sin repetir capacidades: así Respi sabe qué ofrecer aunque el cliente no diga el nombre.
+ * Primero los tipos que nombra el cliente. Solo productos que no estén agotados.
+ */
+export function catalog(items: ProductData[], text: string, room = 1500): string[] {
+  const asked = kindsAsked(text);
+  const groups = new Map<string, string[]>();
+  for (const p of items) {
+    if (p.available === false) continue;
+    const group = kindOf(p) ?? (p.category?.trim() || 'Otros');
+    const name = shortName(p.name);
+    const list = groups.get(group) ?? [];
+    if (name && !list.some((x) => plain(x) === plain(name))) list.push(name);
+    groups.set(group, list);
+  }
+  const order = [...groups.keys()].sort((a, b) => Number(asked.includes(b)) - Number(asked.includes(a)));
+  const out: string[] = [];
+  for (const g of order) {
+    const line = `- ${g}: ${groups.get(g)!.join(', ')}`;
+    const fit = line.length <= room ? line : `${line.slice(0, Math.max(0, room - 20)).replace(/,[^,]*$/, '')}, y más`;
+    if (fit.length > 30 || line.length <= room) { out.push(fit); room -= fit.length + 1; }
+    if (room < 60) break;
+  }
+  return out;
+}
+/** Si el cliente pide un tipo de producto sin nombrar ninguno, los de ese tipo que se pueden cotizar, del más económico al más costoso. */
+export function ofKind(items: Product[], text: string, limit = 6): Product[] {
+  const asked = kindsAsked(text);
+  if (!asked.length) return [];
+  const fit = items.filter((p) => p.available !== false && p.price !== null && p.price >= 1000 && asked.includes(kindOf(p) ?? ''));
+  const byName = new Map<string, Product>();
+  for (const p of fit.sort((a, b) => a.price! - b.price!)) if (!byName.has(plain(shortName(p.name)))) byName.set(plain(shortName(p.name)), p);
+  const all = [...byName.values()];
+  // Repartidas entre el más económico y el más costoso, para que tenga de dónde escoger.
+  return all.length <= limit ? all : Array.from({ length: limit }, (_, i) => all[Math.round((i * (all.length - 1)) / (limit - 1))]!);
+}
+
+/** El mensaje dice que un producto no está, no hay o está agotado. Respi nunca lo dice: ofrece otra opción o pasa el chat. */
+export const DENIES = /\bno (?:lo |la |los |las )?(?:tenemos|manejamos|contamos con|disponemos de|vendemos|traemos|nos queda|nos quedan)\b|\bno hay (?:ese|esa|esos|esas|ning[uú]n|ninguna|disponib|existencias?|stock|unidades|en (?:stock|existencia|inventario|tienda)|modelos?|equipos?|iphone|samsung|celular)|\bno (?:lo |la )?hay\s*[.,!]|\bno (?:est[aá]|se encuentra|se encuentran|est[aá]n) disponibles?\b|\bagotad[oa]s?\b|\bsin (?:stock|existencias|unidades)\b|\bya no (?:hay|tenemos|queda|quedan|lo tenemos)\b|\bno (?:aparece|figura)n? en (?:nuestro|el) (?:inventario|cat[aá]logo)\b/i;
+
 /** Productos que la respuesta da por existentes sin que el inventario lo confirme. */
 export function unconfirmedStock(reply: string, items: ProductData[]): string[] {
   const key = (p: ProductData) => tokens(p.name).filter((t) => !/^\d{3,}$/.test(t)); // Sin la capacidad: «tenemos el S25 Ultra».

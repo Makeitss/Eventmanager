@@ -98,7 +98,12 @@ describe('escenarios de la guía: a quién pasa, con qué prioridad y qué mensa
 });
 
 describe('cuándo Respi sola pasa el chat sin preguntarle a la IA', async () => {
-  const { mustHandOff } = await import('@/lib/ai-writer.server');
+  const { mustHandOff, needOf } = await import('@/lib/ai-writer.server');
+  it('reconoce para qué quiere el celular, para buscarlo en internet', () => {
+    expect(needOf('busco un celular para fotos')).toBe('camera quality and photo performance');
+    expect(needOf('que tenga buena batería y sirva para juegos')).toBe('battery life and gaming performance');
+    expect(needOf('hola, buenas')).toBe('');
+  });
   const t = (out: boolean, body: string) => ({ out, body });
   it('si repite la misma pregunta', () => {
     expect(mustHandOff('¿tienen el iPhone 15 en azul?', [t(false, '¿tienen el iPhone 15 en azul?'), t(true, 'Hola, ¿qué buscas?'), t(false, '¿tienen el iPhone 15 en azul?')])).toBe('repite');
