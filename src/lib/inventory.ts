@@ -182,13 +182,33 @@ export function matchProducts<T extends ProductData>(messages: string[], items: 
 // ---------- Lo que hay, aunque el cliente no diga el nombre ----------
 /** Tipos de producto: cómo los dice el cliente y qué palabras traen sus nombres. Un «celular para fotos» no nombra ningún modelo. */
 export const KINDS: { label: string; asks: RegExp; names: string[] }[] = [
-  { label: 'Celulares', asks: /\b(?:celular|celulares|cel|telefono|telefonos|smartphone|smartphones|movil|moviles|iphone|android)\b/, names: ['iphone', 'samsung', 'galaxy', 'xiaomi', 'redmi', 'poco', 'motorola', 'moto', 'honor', 'oppo', 'realme', 'tecno', 'infinix', 'huawei', 'pixel', 'vivo', 'zte', 'nokia', 'oneplus', 'nothing', 'celular', 'telefono', 'smartphone'] },
+  { label: 'Celulares', asks: /\b(?:celular|celulares|cel|telefono|telefonos|smartphone|smartphones|movil|moviles|iphone|android|samsung|galaxy|xiaomi|redmi|motorola|moto|honor|oppo|realme|tecno|infinix|huawei|pixel)\b/, names: ['iphone', 'samsung', 'galaxy', 'xiaomi', 'redmi', 'poco', 'motorola', 'moto', 'honor', 'oppo', 'realme', 'tecno', 'infinix', 'huawei', 'pixel', 'vivo', 'zte', 'nokia', 'oneplus', 'nothing', 'celular', 'telefono', 'smartphone'] },
   { label: 'Consolas', asks: /\b(?:consola|consolas|videojuegos?|play|nintendo|switch|xbox|playstation)\b/, names: ['nintendo', 'switch', 'playstation', 'ps5', 'ps4', 'xbox', 'consola', 'steam'] },
   { label: 'Computadores', asks: /\b(?:portatil|portatiles|computador|computadores|laptop|pc|macbook)\b/, names: ['macbook', 'laptop', 'portatil', 'lenovo', 'asus', 'acer', 'dell', 'hp', 'computador', 'imac'] },
   { label: 'Tablets', asks: /\b(?:tablet|tablets|tableta|ipad)\b/, names: ['ipad', 'tablet', 'tableta', 'tab'] },
   { label: 'Relojes', asks: /\b(?:reloj|relojes|smartwatch|watch)\b/, names: ['watch', 'reloj', 'smartwatch', 'band'] },
   { label: 'Audio', asks: /\b(?:audifonos?|auriculares|airpods|parlantes?|buds)\b/, names: ['airpods', 'buds', 'audifono', 'headphones', 'parlante', 'jbl', 'beats'] },
 ];
+/** Marcas: si el cliente pide una, Respi no le ofrece otras. */
+export const BRANDS: [string, string[]][] = [
+  ['Samsung', ['samsung', 'galaxy']], ['Apple', ['apple', 'iphone', 'ipad', 'macbook', 'airpods']], ['Xiaomi', ['xiaomi', 'redmi', 'poco']],
+  ['Motorola', ['motorola', 'moto']], ['Honor', ['honor']], ['Oppo', ['oppo']], ['Realme', ['realme']], ['Tecno', ['tecno']], ['Infinix', ['infinix']],
+  ['Huawei', ['huawei']], ['Google', ['pixel']], ['Vivo', ['vivo']], ['ZTE', ['zte']], ['Nokia', ['nokia']], ['OnePlus', ['oneplus']],
+  ['Sony', ['sony', 'playstation', 'ps5', 'ps4']], ['Nintendo', ['nintendo', 'switch']], ['Microsoft', ['xbox']],
+];
+export const brandOf = (p: ProductData) => { const own = new Set(tokens(p.name)); return BRANDS.find(([, w]) => w.some((x) => own.has(x)))?.[0] ?? null; };
+/** Las marcas que nombró el cliente. «Vivo» solo cuenta como marca si no es «vivo en…». */
+export const brandsAsked = (text: string) => { const said = new Set(tokens(text.replace(/\bvivo (?:en|por|cerca)\b/gi, ''))); return BRANDS.filter(([, w]) => w.some((x) => said.has(x))).map(([b]) => b); };
+/**
+ * El nombre para el cliente: sin códigos internos («C'», «X'»), guiones de sistema ni capacidades cortadas («4/»),
+ * y sin TODO EN MAYÚSCULAS. «C'MOTOROLA-MOTO G06 4/ (AZUL)» → «Motorola Moto G06 azul».
+ */
+export function displayName(name: string) {
+  const clean = name.replace(/^[A-Z0-9]{1,3}'\s*/, '').replace(/[-_]+/g, ' ').replace(/\b\d+\s*\/\s*(?:\d+\s*(?:gb|tb)?)?/gi, '').replace(/\(([^)]*)\)/g, ' $1').replace(/\s{2,}/g, ' ').trim();
+  const shouting = clean === clean.toUpperCase();
+  return clean.split(' ').map((w) => (!shouting || /\d/.test(w) || w.length <= 2 && /^[A-Z]+$/.test(w) && !/^(?:DE|EL|LA|Y|EN)$/.test(w) ? w : w[0]! + w.slice(1).toLowerCase())).join(' ')
+    .replace(/\b(Azul|Negro|Negra|Blanco|Blanca|Rojo|Roja|Verde|Gris|Rosado|Rosa|Morado|Dorado|Plateado|Lila|Amarillo|Natural)\b/g, (c) => c.toLowerCase());
+}
 /** El tipo de un producto, por su categoría o su nombre. */
 export function kindOf(p: ProductData) {
   const own = new Set(tokens(`${p.name} ${p.category}`));
@@ -196,7 +216,7 @@ export function kindOf(p: ProductData) {
 }
 /** Los tipos de producto que nombra el cliente. */
 export const kindsAsked = (text: string) => KINDS.filter((k) => k.asks.test(plain(text))).map((k) => k.label);
-const shortName = (name: string) => name.replace(/\b\d{2,4}\s*(?:gb|tb|g)\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+const shortName = (name: string) => displayName(name.replace(/\b\d{2,4}\s*(?:gb|tb|g)\b/gi, '')).replace(/\s{2,}/g, ' ').trim();
 /**
  * Lo que sí hay, agrupado por tipo y sin repetir capacidades: así Respi sabe qué ofrecer aunque el cliente no diga el nombre.
  * Primero los tipos que nombra el cliente. Solo productos que no estén agotados.
@@ -226,7 +246,8 @@ export function catalog(items: ProductData[], text: string, room = 1500): string
 export function ofKind(items: Product[], text: string, limit = 6): Product[] {
   const asked = kindsAsked(text);
   if (!asked.length) return [];
-  const fit = items.filter((p) => p.available !== false && p.price !== null && p.price >= 1000 && asked.includes(kindOf(p) ?? ''));
+  const brands = brandsAsked(text);
+  const fit = items.filter((p) => p.available !== false && p.price !== null && p.price >= 1000 && asked.includes(kindOf(p) ?? '') && (!brands.length || brands.includes(brandOf(p) ?? '')));
   const byName = new Map<string, Product>();
   for (const p of fit.sort((a, b) => a.price! - b.price!)) if (!byName.has(plain(shortName(p.name)))) byName.set(plain(shortName(p.name)), p);
   const all = [...byName.values()];

@@ -3,11 +3,11 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { assertions, DEFAULT_MODEL, figures, inventedNumbers, MODELS, PROVIDERS, redact, scrub, SENSITIVE, unsupported, withoutReferral, type Advice, type Reply } from './ai';
-import { AiError, ask, type Keys } from './ai-providers.server';
+import { AiError, ask, timeLeft, type Keys } from './ai-providers.server';
 import { acceptPick, CASE_KEYS, CASES, casesForPrompt, isCase, keepGoing, SECTIONS, signalOf, summaryText, UNKNOWN, wasFallback, type CaseKey } from './handoff';
 import { objectionGuide } from './sales-guide';
 import { cited, research, type Page } from './research.server';
-import { canQuote, catalog, cop, DENIES, kindOf, kindsAsked, matchProducts, ofKind, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutTags, type Product } from './inventory';
+import { brandOf, brandsAsked, canQuote, catalog, cop, DENIES, displayName, kindOf, kindsAsked, matchProducts, ofKind, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutTags, type Product } from './inventory';
 
 type Client = SupabaseClient<Database>;
 export type Profile = Database['public']['Tables']['ai_training_profiles']['Row'];
@@ -171,12 +171,12 @@ async function verify(keys: Keys, facts: string, talk: string, reply: string, ad
 }
 
 /** Todo lo que Respi puede saber de este chat: entrenamiento, inventario relacionado y conversación. */
-async function prepare(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[], asked = '', alone = false, lineId?: string) {
+async function prepare(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[], asked = '', alone = false, lineId?: string, deadline?: number) {
   const [general, own] = await Promise.all([findProfile(db, org, null), advisorId ? findProfile(db, org, advisorId) : null]);
   if (general?.enabled === false) throw new AiError('La IA está pausada para todo el equipo.');
   if (own?.enabled === false) throw new AiError('La IA de este asesor está pausada.');
   const profile = own ?? general;
-  const keys = await keysOf(general, own, alone ? lineId : undefined);
+  const keys: Keys = { ...(await keysOf(general, own, alone ? lineId : undefined)), ...(deadline ? { deadline } : {}) };
   const ids = [own?.id, general?.id].filter((x): x is string => !!x);
   const [knowledge, examples, version] = await Promise.all([
     ids.length ? db.from('ai_knowledge_items').select('title,content').in('profile_id', ids).eq('enabled', true).order('title').limit(500) : { data: [], error: null },
@@ -196,13 +196,18 @@ async function prepare(db: Client, org: string, advisorId: string | null, turns:
     room -= body.length;
   }
   const theirs = turns.filter((t) => !t.out).map((t) => t.body).reverse();
-  const products = matchProducts([...(asked ? [asked] : []), ...theirs.slice(0, 4), turns.filter((t) => t.out).at(-1)?.body ?? '', customer?.interest ?? ''], inventory, 8);
+  // El último mensaje del negocio cuenta solo si cotizó algo: una pregunta como «¿fotos, juegos o uso diario?» no es un producto.
+  const ourLast = turns.filter((t) => t.out).at(-1)?.body ?? '';
+  const products = matchProducts([...(asked ? [asked] : []), ...theirs.slice(0, 4), /\$\s?\d/.test(ourLast) ? ourLast : '', customer?.interest ?? ''], inventory, 8);
   // Para aconsejar también sirven otras opciones de la misma categoría, de la más económica a la más costosa.
   if (asked) products.push(...inventory.filter((p) => canQuote(p) && !products.includes(p) && products.some((q) => q.category && q.category === p.category)).sort((a, b) => a.price! - b.price!).slice(0, 8 - products.length));
   // «Busco un celular para fotos» no nombra ningún modelo: entonces van los de ese tipo que sí hay.
   const said = [asked, ...theirs.slice(0, 4), customer?.interest ?? ''].join('\n');
   const kinds = kindsAsked(said);
-  if (kinds.length && !products.some((p) => p.available !== false && kinds.includes(kindOf(p) ?? ''))) products.push(...ofKind(inventory, said, 8).filter((p) => !products.includes(p)).slice(0, Math.max(0, 8 - products.length)));
+  // Si pidió una marca, lo de otras marcas del mismo tipo sobra: «quiero un Samsung» no es «muéstrame cualquier celular».
+  const brands = brandsAsked(said);
+  if (brands.length) for (let i = products.length - 1; i >= 0; i--) { const b = brandOf(products[i]!); if (b && !brands.includes(b) && kindOf(products[i]!) && kinds.includes(kindOf(products[i]!)!)) products.splice(i, 1); }
+  if (kinds.length && !products.some((p) => p.available !== false && kinds.includes(kindOf(p) ?? '') && (!brands.length || brands.includes(brandOf(p) ?? '')))) products.push(...ofKind(inventory, said, 8).filter((p) => !products.includes(p)).slice(0, Math.max(0, 8 - products.length)));
   // Todo lo que sí hay, en corto: así nunca cree que algo no está solo porque el cliente no dijo su nombre.
   const shelf = catalog(inventory, said, 1500);
   const topic = words(`${asked} ${theirs.slice(0, 6).join(' ')}` + ` ${customer?.interest ?? ''}`);
@@ -238,8 +243,9 @@ async function prepare(db: Client, org: string, advisorId: string | null, turns:
   return { keys, model, versionId: version.data?.[0]?.id ?? null, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers };
 }
 
-export async function write(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[], alone = false, lineId?: string): Promise<Written> {
-  return alone ? writeAlone(db, org, advisorId, turns, customer, inventory, lineId) : writeDraft(db, org, advisorId, turns, customer, instruction, inventory);
+/** deadline: hora (ms) en que tiene que estar listo; el pulso del puente no espera más (ver tick en ai-autopilot.server.ts). */
+export async function write(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[], alone = false, lineId?: string, deadline?: number): Promise<Written> {
+  return alone ? writeAlone(db, org, advisorId, turns, customer, inventory, lineId, deadline) : writeDraft(db, org, advisorId, turns, customer, instruction, inventory, deadline);
 }
 
 /** Lo que el cliente escribió desde la última respuesta del negocio. */
@@ -247,8 +253,8 @@ const freshOf = (turns: Turn[]) => turns.slice(turns.map((t) => t.out).lastIndex
 const sourcesOf = (products: Product[], items: string[], topic: Set<string>) => [...products.map((p) => p.name), ...items.filter((k) => [...words(k.split(':')[0]!)].some((w) => topic.has(w))).map((k) => k.split(':')[0]!)].slice(0, 5);
 
 /** Copiloto: un borrador que una persona revisa (o el contador envía) antes de que salga. */
-async function writeDraft(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[]): Promise<Written> {
-  const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, ...base } = await prepare(db, org, advisorId, turns, customer, inventory);
+async function writeDraft(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[], deadline?: number): Promise<Written> {
+  const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, ...base } = await prepare(db, org, advisorId, turns, customer, inventory, '', false, undefined, deadline);
   const system = `${fixed}\n\n${facts}\n\n${stateText(saleState(turns, customer, products))}\n\n${objectionGuide(turns.slice(-6).map((x) => x.body).join('\n'), 2500)}`
     + (samples.length ? `\n\nASÍ RESPONDE BIEN ESTE NEGOCIO (imita el estilo; sus datos no valen para este cliente):\n${samples.map((e) => `Cliente: ${clean(e.customer_message)}\nRespuesta: ${clean(e.ideal_reply)}`).join('\n---\n')}` : '')
     + client;
@@ -270,6 +276,7 @@ async function writeDraft(db: Client, org: string, advisorId: string | null, tur
   let tokensIn = 0, tokensOut = 0, used = model, correction = '', tip = '', gap = '', missing: string[] = [];
   const done = (result: Reply): Written => ({ result, model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started });
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0 && timeLeft(keys) < 25_000) break; // Sin tiempo para otro intento: sigue con lo que tiene.
     const a = await ask(keys, model, { system: system + correction, user, schema: SCHEMA, shape: answer, maxTokens: 1200 });
     tokensIn += a.tokensIn; tokensOut += a.tokensOut; used = a.model;
     const reply = a.data.reply.trim();
@@ -327,7 +334,7 @@ const OBJECTION_SIGNS: [string, RegExp][] = [
   ['envío', /\b(?:env[ií]o|env[ií]an|domicilio|otra ciudad|me lo mandan)\b/i],
   ['garantía o estado del equipo', /\b(?:garant[ií]a|usad[oa]|segunda|reacondicionad|original|r[eé]plica|bater[ií]a al)\b/i],
 ];
-export interface SaleState { name: boolean; need: string; kinds: string[]; products: string[]; quoted: boolean; objections: string[]; asked: string[]; step: string }
+export interface SaleState { name: boolean; need: string; kinds: string[]; brands: string[]; products: string[]; quoted: boolean; objections: string[]; asked: string[]; step: string }
 /**
  * En qué va la venta, sacado de la conversación por el código y no por la IA: qué sabe del cliente, qué ya se le dijo,
  * qué objeción tiene ahora y cuál es el siguiente paso. Así Respi no repite preguntas ni salta pasos.
@@ -338,6 +345,7 @@ export function saleState(turns: Turn[], customer: Customer | null, products: Pr
   const ours = turns.filter((t) => t.out).map((t) => t.body);
   const need = NEEDS.filter(([rx]) => rx.test(theirs)).map(([, , es]) => es);
   const kinds = kindsAsked(theirs);
+  const brands = brandsAsked(theirs);
   const named = products.filter((p) => p.available !== false).map((p) => p.name).slice(0, 4);
   const quoted = ours.some((b) => /\$\s?\d/.test(b));
   const objections = OBJECTION_SIGNS.filter(([, rx]) => rx.test(fresh)).map(([k]) => k);
@@ -349,11 +357,11 @@ export function saleState(turns: Turn[], customer: Customer | null, products: Pr
     : !named.length ? 'Recomiéndale dos o tres opciones del INVENTARIO o del CATÁLOGO que le sirvan para lo que busca, y pregúntale cuál le llama más.'
     : wantsPrice || !quoted ? 'Dale el precio de lo que le interesa con su etiqueta, nombrando modelo y capacidad, y pregúntale cuál prefiere.'
     : 'Cierra: confirma modelo, capacidad y color, y pregúntale si lo recoge en la tienda o cómo quiere recibirlo.';
-  return { name: !!customer?.name, need: need.join(', '), kinds, products: named, quoted, objections, asked, step };
+  return { name: !!customer?.name, need: need.join(', '), kinds, brands, products: named, quoted, objections, asked, step };
 }
 const stateText = (s: SaleState) => `ESTADO DE LA VENTA (lo calcula el sistema; síguelo):
 - Nombre del cliente: ${s.name ? 'ya lo sabes' : 'todavía no lo sabes; pregúntaselo cuando sea natural'}
-- Lo que busca: ${[s.kinds.join(', '), s.need].filter(Boolean).join(' · ') || 'todavía no lo dijo'}
+- Lo que busca: ${[s.kinds.join(', '), s.need].filter(Boolean).join(' · ') || 'todavía no lo dijo'}${s.brands.length ? `\n- Marca que pidió: ${s.brands.join(', ')}. Ofrécele SOLO de esa marca; si no ves opciones de esa marca en INVENTARIO o CATÁLOGO, pregúntale su presupuesto o qué modelo tiene en mente, sin ofrecer otras marcas ni decir que no hay.` : ''}
 - Le interesa: ${s.products.join('; ') || 'ningún producto todavía'}
 - Ya se le dio un precio: ${s.quoted ? 'sí' : 'no'}
 - Objeción en su último mensaje: ${s.objections.join(', ') || 'ninguna'}${s.asked.length ? `\n- Ya le preguntaste (no lo repitas): ${s.asked.join(' ')}` : ''}
@@ -382,8 +390,8 @@ export function mustHandOff(fresh: string, turns: Turn[], inventory: Product[] =
  * Pasa el chat a una persona solo si el cliente lo necesita (mustHandOff o lo que decida la IA) o si ningún texto
  * se pudo respaldar. Si la IA no está disponible lanza AiError: no se pasa el chat, se reintenta en el próximo pulso.
  */
-async function writeAlone(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[], lineId?: string): Promise<Written> {
-  const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers } = await prepare(db, org, advisorId, turns, customer, inventory, '', true, lineId);
+async function writeAlone(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, inventory: Product[], lineId?: string, deadline?: number): Promise<Written> {
+  const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers } = await prepare(db, org, advisorId, turns, customer, inventory, '', true, lineId, deadline);
   const fresh = freshOf(turns);
   const user = `CONVERSACIÓN:\n${talk}\n\n${history.at(-1)?.out ? 'El último mensaje es del negocio: escribe un seguimiento breve.' : 'Responde el último mensaje del cliente.'}`;
   const forced = mustHandOff(fresh, turns, inventory);
@@ -395,7 +403,8 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   let web: Page[] = [];
   const kindsNow = kindsAsked(`${fresh}\n${turns.slice(-6).map((x) => x.body).join('\n')}\n${products.map((p) => p.name).join('\n')}`);
   // Para fotos, batería o juegos, si no habla de otro tipo de producto, es un celular.
-  if (need && (kindsNow.includes('Celulares') || !kindsNow.length)) {
+  // La búsqueda solo si queda tiempo para responder después: contestar a tiempo importa más que investigar.
+  if (need && (kindsNow.includes('Celulares') || !kindsNow.length) && timeLeft(keys) > 50_000) {
     const phones = products.filter((p) => kindOf(p) === 'Celulares' && p.available !== false).slice(0, 2).map((p) => p.name.replace(/\b\d{2,4}\s*(?:gb|tb)\b/gi, '').trim());
     try { web = await research(keys, phones.length ? phones.join(' vs ') : 'best smartphones 2026', need); } catch (error) { if (!(error instanceof AiError)) throw error; }
   }
@@ -414,6 +423,8 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
     model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started,
   });
   for (let attempt = 0; attempt < 3; attempt++) {
+    // Otro intento solo si alcanza el tiempo (respuesta y segunda lectura); si no, sigue con lo que tiene.
+    if (attempt > 0 && timeLeft(keys) < 25_000) break;
     const a = await ask(keys, model, { system: system + correction, user, schema: ALONE_SCHEMA, shape: aloneAnswer, maxTokens: 1200 });
     tokensIn += a.tokensIn; tokensOut += a.tokensOut; used = a.model;
     const reply = a.data.reply.trim();
@@ -452,8 +463,11 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   if (forced) return result(rest ? quote(rest, products).trim() : holding(customer?.name ?? ''), CASES[forced].label, forced);
   if (rest) return result(quote(rest, products).trim(), '');
   if (!wasFallback(lastOut)) {
-    const names = [...new Set(products.filter((p) => p.available === true).map((p) => p.name.replace(/\b\d{2,4}\s*(?:gb|tb)\b/gi, '').replace(/\s{2,}/g, ' ').trim()))].slice(0, 3);
-    return result(keepGoing(names, !!need || kindsNow.length > 0), '');
+    const said = turns.filter((x) => !x.out).map((x) => x.body).join('\n');
+    const wantKinds = kindsAsked(said), wantBrands = brandsAsked(said);
+    const fits = (p: Product) => p.available === true && (!wantKinds.length || wantKinds.includes(kindOf(p) ?? '')) && (!wantBrands.length || wantBrands.includes(brandOf(p) ?? ''));
+    const names = [...new Set(products.filter(fits).map((p) => displayName(p.name.replace(/\b\d{2,4}\s*(?:gb|tb)\b/gi, ''))))].slice(0, 3);
+    return result(keepGoing(names, !!need || wantKinds.length > 0, wantBrands[0]), '');
   }
   return result(holding(customer?.name ?? ''), refused ? CASES.especial.label : 'Respi no pudo respaldar su respuesta con la información que tiene.', refused ? 'especial' : 'no_sabe');
 }

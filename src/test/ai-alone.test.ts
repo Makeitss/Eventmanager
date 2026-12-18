@@ -120,7 +120,7 @@ describe('qué chats atiende Respi sola', async () => {
   const { handoffFor } = await import('@/lib/ai-alone.server');
   const respi = 'r', daniel = 'd', owner = 'o';
   const solo = { ...ALONE_DEFAULT, enabled: true, advisorId: respi, handoffTo: daniel };
-  const ctx = (handoffTo: string | null, lineAdvisor: string | null = owner) => ({ line: { id: 'l', org_id: 'x' }, lineAdvisor, respiLine: !!handoffTo, handoffTo, auto: false, solo });
+  const ctx = (handoffTo: string | null, lineAdvisor: string | null = owner) => ({ line: { id: 'l', org_id: 'x' }, lineAdvisor, respiLine: !!handoffTo, handoffTo, auto: false, solo, deadline: 0 });
   it('en una línea de Respi, los chats a su nombre, sin asignar o que quedaron del dueño son suyos', () => {
     expect(isAlone(ctx(daniel), respi)).toBe(true);
     expect(isAlone(ctx(daniel), null)).toBe(true);

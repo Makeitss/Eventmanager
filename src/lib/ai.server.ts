@@ -239,7 +239,8 @@ export interface Drafted { id: string; needsHuman: boolean; reason: string; bloc
  * `sendAt` (ms) manda sobre `countdown`. `alone`: Respi atiende el chat sin un asesor detrás.
  * Devuelve null si no guardó nada (llegó otro mensaje u otra persona pidió el borrador).
  */
-export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null; sendAt?: number; alone?: boolean; respi?: string }): Promise<Drafted | null> {
+/** deadline: hora (ms) en que tiene que estar listo el borrador automático; el pulso del puente no espera más. */
+export async function draftFor(db: Client, conversationId: string, o: { userId: string | null; instruction: string; countdown: number | null; sendAt?: number; alone?: boolean; respi?: string; deadline?: number }): Promise<Drafted | null> {
   const read = await readChat(db, conversationId);
   const { chat, rows, turns, customer } = read;
   // Sola, Respi escribe con su propio entrenamiento, no con el de quien tenga asignado el chat.
@@ -259,7 +260,7 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   // Una nota de voz, una llamada o un archivo: según la guía, lo atiende una persona.
   if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`, { siguiente_mejor_accion: media.type === 'call_log' ? 'Devuélvele la llamada.' : 'Ábrelo en el WhatsApp de la línea. Si me cuentas qué dice con «Pedir consejo», te ayudo a responderle.' }, false, MEDIA_CASE[media.type] ?? 'archivos');
   // Sola, cada línea puede tener su propia clave de Groq: así las consultas se reparten.
-  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await productsForAi(db, chat.org_id), o.alone === true, chat.line_id);
+  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await productsForAi(db, chat.org_id), o.alone === true, chat.line_id, o.deadline);
   if ((await latestMessage(db, conversationId)) !== rows[0]!.id) { if (o.userId) throw new AiError('Llegó un mensaje nuevo mientras se redactaba. Pide el borrador otra vez.'); return null; }
   const guidance = { siguiente_mejor_accion: result.nextStep, datos_que_faltan: result.missing };
   if (result.silent) return blocked(result.reason, guidance);

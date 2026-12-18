@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalog, DENIES, kindOf, kindsAsked, matchProducts, ofKind, type Product } from '@/lib/inventory';
+import { brandOf, brandsAsked, catalog, DENIES, displayName, kindOf, kindsAsked, matchProducts, ofKind, type Product } from '@/lib/inventory';
 
 const item = (name: string, price: number | null, available: boolean | null = true, category = ''): Product =>
   ({ id: name, name, price, available, category, details: '', stock: null, otherPrices: [] } as unknown as Product);
@@ -42,5 +42,27 @@ describe('Respi nunca dice que no hay un producto', () => {
   it('no confunde frases normales', () => {
     for (const s of ['No hay problema, te ayudo', '¿No hay afán? Cuéntame para cuándo lo necesitas', 'Tenemos el iPhone 16 Pro disponible', 'No te preocupes'])
       expect(DENIES.test(s), s).toBe(false);
+  });
+});
+
+describe('respeta la marca y muestra nombres limpios', () => {
+  const real = [
+    item("X'SONY-JUEGO GTA 6 PS5 (AZUL)", 350_000), item("C'MOTOROLA-MOTO G06 4/ (AZUL)", 600_000), item("C'xiaomi-REDMI 17 4/ (AZUL)", 700_000),
+    item("C'SAMSUNG-GALAXY A16 4/128 (NEGRO)", 800_000), item("C'SAMSUNG-GALAXY S24 8/256 (GRIS)", 3_000_000),
+  ];
+  it('limpia los códigos del inventario', () => {
+    expect(displayName("C'MOTOROLA-MOTO G06 4/ (AZUL)")).toBe('Motorola Moto G06 azul');
+    expect(displayName("C'SAMSUNG-GALAXY S24 8/256 (GRIS)")).toBe('Samsung Galaxy S24 gris');
+    expect(displayName('iPhone 16 Pro 256GB')).toBe('iPhone 16 Pro 256GB');
+  });
+  it('si pidió Samsung, solo ofrece Samsung, y nunca un juego para un celular', () => {
+    const text = 'quiero un samsung\nFotos';
+    expect(brandsAsked(text)).toEqual(['Samsung']);
+    expect(kindsAsked('quiero un samsung')).toEqual(['Celulares']);
+    expect(ofKind(real, text).map((p) => brandOf(p))).toEqual(['Samsung', 'Samsung']);
+    expect(kindOf(real[0]!)).not.toBe('Celulares');
+  });
+  it('«vivo en Bogotá» no es la marca Vivo', () => {
+    expect(brandsAsked('vivo en Bogotá y quiero un celular')).toEqual([]);
   });
 });

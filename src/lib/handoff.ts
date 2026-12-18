@@ -188,7 +188,9 @@ export const KEEP_GOING = 'Cuéntame un poco más para recomendarte bien:';
 /** El último mensaje del negocio ya fue uno de estos: si vuelve a pasar, ahí sí hace falta una persona. */
 export const wasFallback = (lastOut: string) => lastOut.startsWith(KEEP_GOING) || lastOut.includes('Déjame confirmarlo bien para no darte un dato equivocado');
 /** Una respuesta segura: los productos que sí hay (sin precio ni características) o la pregunta de qué necesita. */
-export function keepGoing(names: string[], knowsNeed: boolean) {
+export function keepGoing(names: string[], knowsNeed: boolean, brand?: string) {
+  if (names.length === 1) return `${KEEP_GOING} tengo el ${names[0]}. ¿Quieres que te cuente de él, o qué es lo que más te importa en el equipo?`;
+  if (!names.length && brand) return `${KEEP_GOING} ¿qué presupuesto tienes en mente para tu ${brand} y qué es lo que más te importa: la cámara, la batería o el almacenamiento?`;
   if (names.length >= 2) return `${KEEP_GOING} tengo opciones como ${names.slice(0, -1).join(', ')} y ${names.at(-1)}. ¿Cuál te gustaría que te cuente primero, o qué es lo que más te importa en el equipo?`;
   return knowsNeed ? `${KEEP_GOING} ¿qué presupuesto tienes en mente y prefieres alguna marca? Así te muestro las mejores opciones.` : `${KEEP_GOING} ¿para qué lo vas a usar principalmente y qué presupuesto tienes en mente?`;
 }

@@ -4,7 +4,10 @@ import { MODELS, providerOf, type Provider } from './ai';
 
 /** Error con un mensaje que se puede mostrar al usuario. */
 export class AiError extends Error {}
-export type Keys = Partial<Record<Provider, string>>;
+/** deadline: hora (ms) en que tiene que haber terminado todo. El pulso del puente espera poco: nada puede pasarse. */
+export type Keys = Partial<Record<Provider, string>> & { deadline?: number };
+/** Cuánto tiempo queda antes del límite (sin límite, infinito). */
+export const timeLeft = (keys: Keys) => (keys.deadline ? keys.deadline - Date.now() : Infinity);
 const BASE: Record<Provider, string> = { groq: 'https://api.groq.com/openai/v1', nvidia: 'https://integrate.api.nvidia.com/v1' };
 const NAME: Record<Provider, string> = { groq: 'Groq', nvidia: 'NVIDIA' };
 
@@ -49,12 +52,15 @@ export async function ask<T>(keys: Keys, first: string, q: Ask<T>): Promise<Answ
     if (!key) continue;
     const until = resting.get(spot(model, key)) ?? 0;
     if (until > Date.now()) { soonest = Math.min(soonest, until); continue; }
+    // Sin tiempo para otra consulta: mejor reintentar en el próximo pulso que pasarse del límite.
+    const left = timeLeft(keys);
+    if (left < 6_000) { problems.add('sin tiempo'); break; }
     const rest = (seconds: number, why: string) => { const t = Date.now() + seconds * 1000; resting.set(spot(model, key), t); soonest = Math.min(soonest, t); problems.add(why); console.error(`[ia] ${model}: ${why}`); };
     let r: Response;
     let body: unknown;
     try {
       r = await fetch(`${BASE[provider]}/chat/completions`, {
-        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(provider === 'groq' ? 20_000 : 45_000),
+        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(Math.min(provider === 'groq' ? 20_000 : 45_000, left - 1_000)),
         body: JSON.stringify({
           model, temperature: q.temperature ?? 0.4, messages: [{ role: 'system', content: q.system }, { role: 'user', content: q.user }],
           response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: q.schema } },

@@ -38,6 +38,8 @@ describe('lo que la IA propone pasar solo vale si el cliente lo dijo', () => {
   it('la respuesta segura no afirma nada y siempre pregunta; la segunda vez sí hace falta una persona', () => {
     const r = keepGoing(['iPhone 15', 'Galaxy S24'], true);
     expect(r).toMatch(/\?$/); expect(r).not.toMatch(/\$|\d{3,}/);
+    expect(keepGoing([], true, 'Samsung')).toContain('tu Samsung');
+    expect(keepGoing([], true, 'Samsung')).not.toMatch(/Motorola|Xiaomi|GTA/);
     expect(wasFallback(r)).toBe(true); expect(wasFallback('Hola, ¿qué buscas?')).toBe(false);
   });
 });
@@ -50,5 +52,21 @@ describe('capas de seguridad en cada respuesta', async () => {
     expect(r.headers.get('referrer-policy')).toBe('no-referrer');
     expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
     expect(r.headers.get('content-security-policy')).toContain('lovable');
+  });
+});
+
+describe('el pulso nunca se pasa del tiempo del puente', async () => {
+  const { ask, AiError, timeLeft } = await import('@/lib/ai-providers.server');
+  const { coolingDown, PULSE_BUDGET } = await import('@/lib/ai-autopilot.server');
+  const { z } = await import('zod');
+  it('sin tiempo, no empieza otra consulta: se reintenta en el próximo pulso', async () => {
+    const started = Date.now();
+    await expect(ask({ groq: 'gsk_prueba', deadline: Date.now() + 2_000 }, 'llama-3.3-70b-versatile', { system: '', user: '', schema: {}, shape: z.object({}), maxTokens: 10 })).rejects.toBeInstanceOf(AiError);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+  it('el pulso termina mucho antes de los 120 s del puente', () => {
+    expect(PULSE_BUDGET).toBeLessThanOrEqual(90_000);
+    expect(timeLeft({})).toBe(Infinity);
+    expect(coolingDown('nadie', Date.now())).toBe(false);
   });
 });
