@@ -179,7 +179,7 @@ async function prepare(db: Client, org: string, advisorId: string | null, turns:
   const [knowledge, examples, version] = await Promise.all([
     ids.length ? db.from('ai_knowledge_items').select('title,content').in('profile_id', ids).eq('enabled', true).order('title').limit(500) : { data: [], error: null },
     // Los ejemplos enseñan el estilo: sola, Respi imita solo los suyos.
-    (alone ? own : ids.length) ? db.from('ai_examples').select('customer_message,ideal_reply').in('profile_id', alone ? [own!.id] : ids).order('created_at').limit(300) : { data: [], error: null },
+    (alone ? own : ids.length) ? db.from('ai_examples').select('customer_message,ideal_reply').in('profile_id', alone ? [own!.id] : ids).order('created_at', { ascending: false }).limit(300) : { data: [], error: null },
     profile ? db.from('ai_prompt_versions').select('id').eq('profile_id', profile.id).order('version', { ascending: false }).limit(1) : { data: [], error: null },
   ]);
   check(knowledge.error ?? examples.error ?? version.error);
@@ -247,7 +247,7 @@ const sourcesOf = (products: Product[], items: string[], topic: Set<string>) => 
 /** Copiloto: un borrador que una persona revisa (o el contador envía) antes de que salga. */
 async function writeDraft(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[]): Promise<Written> {
   const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, ...base } = await prepare(db, org, advisorId, turns, customer, inventory);
-  const system = `${fixed}\n\n${facts}\n\n${objectionGuide(turns.slice(-6).map((x) => x.body).join('\n'), 2500)}`
+  const system = `${fixed}\n\n${facts}\n\n${stateText(saleState(turns, customer, products))}\n\n${objectionGuide(turns.slice(-6).map((x) => x.body).join('\n'), 2500)}`
     + (samples.length ? `\n\nASÍ RESPONDE BIEN ESTE NEGOCIO (imita el estilo; sus datos no valen para este cliente):\n${samples.map((e) => `Cliente: ${clean(e.customer_message)}\nRespuesta: ${clean(e.ideal_reply)}`).join('\n---\n')}` : '')
     + client
     + (instruction ? `\n\nEL ASESOR PIDE PARA ESTE BORRADOR: ${scrub(redact(instruction))}` : '');
@@ -303,15 +303,58 @@ const problemOf = (priced: boolean, wrong: string | null, odd: string[], promise
   priced ? 'escribió una cifra o porcentaje. Solo valen las etiquetas de precio, y la cifra del cliente tampoco se repite' : wrong ? wrong : odd.length ? `incluyó números que no están en la información (${odd.join(', ')})` : promised.length ? `afirmó u ofreció algo sobre ${promised.join(', ')} sin respaldo` : invented.length ? `afirmó cosas que no están en la información: ${invented.join('; ')}` : 'fue demasiado largo';
 
 /** Lo que el cliente quiere de un celular, en inglés para el buscador. Al buscador solo llega esto y el producto, nunca el chat. */
-const NEEDS: [RegExp, string][] = [
-  [/\b(?:fotos?|c[aá]maras?|selfies?|fotograf[ií]a|retratos?)\b/i, 'camera quality and photo performance'],
-  [/\b(?:bater[ií]a|que (?:me )?dure|duraci[oó]n|carga r[aá]pida)\b/i, 'battery life'],
-  [/\b(?:juegos?|jugar|gamer|gaming|free ?fire|fortnite|call of duty)\b/i, 'gaming performance'],
-  [/\b(?:videos?|grabar|tiktok|youtube|streaming)\b/i, 'video recording quality'],
-  [/\b(?:pantalla|pel[ií]culas|netflix|series)\b/i, 'display quality'],
-  [/\b(?:r[aá]pido|rendimiento|potente|trabajo|que no se (?:pegue|trabe))\b/i, 'performance and speed'],
+const NEEDS: [RegExp, string, string][] = [
+  [/\b(?:fotos?|c[aá]maras?|selfies?|fotograf[ií]a|retratos?)\b/i, 'camera quality and photo performance', 'buenas fotos'],
+  [/\b(?:bater[ií]a|que (?:me )?dure|duraci[oó]n|carga r[aá]pida)\b/i, 'battery life', 'que la batería dure'],
+  [/\b(?:juegos?|jugar|gamer|gaming|free ?fire|fortnite|call of duty)\b/i, 'gaming performance', 'juegos'],
+  [/\b(?:videos?|grabar|tiktok|youtube|streaming)\b/i, 'video recording quality', 'grabar video'],
+  [/\b(?:pantalla|pel[ií]culas|netflix|series)\b/i, 'display quality', 'buena pantalla'],
+  [/\b(?:r[aá]pido|rendimiento|potente|trabajo|que no se (?:pegue|trabe))\b/i, 'performance and speed', 'que sea rápido'],
 ];
 export const needOf = (text: string) => NEEDS.filter(([rx]) => rx.test(text)).map(([, d]) => d).slice(0, 2).join(' and ');
+
+// ---------- Estado de la venta, calculado por el código ----------
+/** Objeciones que el código reconoce, con el nombre de su sección en la guía de objeciones. */
+const OBJECTION_SIGNS: [string, RegExp][] = [
+  ['precio o presupuesto', /\b(?:car[oa]s?|costos[oa]|no me alcanza|presupuesto|m[aá]s barat[oa]|econ[oó]mic[oa]|descuento|rebaja|[uú]ltimo precio)\b/i],
+  ['confianza', /\b(?:estafa|confiables?|segur[oa]s?|fake|real(?:es)?|tienda f[ií]sica|d[oó]nde (?:quedan|est[aá]n)|me da miedo|desconf[ií]o)\b/i],
+  ['crédito o forma de pago', /\b(?:cr[eé]dito|cuotas|financ|tarjeta|contra ?entrega|efectivo)\b/i],
+  ['tiempo de decisión', /\b(?:lo (?:voy a )?pens(?:ar|o)|te aviso|despu[eé]s (?:te|les) (?:escribo|aviso)|quincena|cuando me paguen|consultar(?:lo)? con)\b/i],
+  ['competencia', /\b(?:otra tienda|en otro lado|vi (?:uno|otro) m[aá]s|mercado ?libre|alkosto|falabella|[eé]xito)\b/i],
+  ['envío', /\b(?:env[ií]o|env[ií]an|domicilio|otra ciudad|me lo mandan)\b/i],
+  ['garantía o estado del equipo', /\b(?:garant[ií]a|usad[oa]|segunda|reacondicionad|original|r[eé]plica|bater[ií]a al)\b/i],
+];
+export interface SaleState { name: boolean; need: string; kinds: string[]; products: string[]; quoted: boolean; objections: string[]; asked: string[]; step: string }
+/**
+ * En qué va la venta, sacado de la conversación por el código y no por la IA: qué sabe del cliente, qué ya se le dijo,
+ * qué objeción tiene ahora y cuál es el siguiente paso. Así Respi no repite preguntas ni salta pasos.
+ */
+export function saleState(turns: Turn[], customer: Customer | null, products: Product[]): SaleState {
+  const theirs = turns.filter((t) => !t.out).map((t) => t.body).join('\n');
+  const fresh = freshOf(turns);
+  const ours = turns.filter((t) => t.out).map((t) => t.body);
+  const need = NEEDS.filter(([rx]) => rx.test(theirs)).map(([, , es]) => es);
+  const kinds = kindsAsked(theirs);
+  const named = products.filter((p) => p.available !== false).map((p) => p.name).slice(0, 4);
+  const quoted = ours.some((b) => /\$\s?\d/.test(b));
+  const objections = OBJECTION_SIGNS.filter(([, rx]) => rx.test(fresh)).map(([k]) => k);
+  // Las preguntas que el negocio ya hizo en sus últimos mensajes: no se repiten.
+  const asked = ours.slice(-3).flatMap((b) => b.match(/¿[^?]{4,120}\?/g) ?? []).slice(-3);
+  const wantsPrice = /\b(?:precio|cu[aá]nto (?:vale|cuesta|sale|es)|valor|cu[aá]nto)\b/i.test(fresh);
+  const step = objections.length ? `Maneja la objeción de ${objections[0]} con el método de la guía: reconoce, pregunta qué hay detrás, responde con información real y cierra con dos opciones.`
+    : !need.length && !kinds.length && !named.length ? 'Averigua qué busca y para qué lo quiere, con una sola pregunta.'
+    : !named.length ? 'Recomiéndale dos o tres opciones del INVENTARIO o del CATÁLOGO que le sirvan para lo que busca, y pregúntale cuál le llama más.'
+    : wantsPrice || !quoted ? 'Dale el precio de lo que le interesa con su etiqueta, nombrando modelo y capacidad, y pregúntale cuál prefiere.'
+    : 'Cierra: confirma modelo, capacidad y color, y pregúntale si lo recoge en la tienda o cómo quiere recibirlo.';
+  return { name: !!customer?.name, need: need.join(', '), kinds, products: named, quoted, objections, asked, step };
+}
+const stateText = (s: SaleState) => `ESTADO DE LA VENTA (lo calcula el sistema; síguelo):
+- Nombre del cliente: ${s.name ? 'ya lo sabes' : 'todavía no lo sabes; pregúntaselo cuando sea natural'}
+- Lo que busca: ${[s.kinds.join(', '), s.need].filter(Boolean).join(' · ') || 'todavía no lo dijo'}
+- Le interesa: ${s.products.join('; ') || 'ningún producto todavía'}
+- Ya se le dio un precio: ${s.quoted ? 'sí' : 'no'}
+- Objeción en su último mensaje: ${s.objections.join(', ') || 'ninguna'}${s.asked.length ? `\n- Ya le preguntaste (no lo repitas): ${s.asked.join(' ')}` : ''}
+PASO SIGUIENTE: ${s.step}`;
 
 const same = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 /**
@@ -349,7 +392,7 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   }
   const found = web.map((p, i) => `--- Página ${i + 1}: ${scrub(p.title)}\n${scrub(p.text).slice(0, 1400)}`).join('\n\n');
   const research_ = found ? `\n\nINVESTIGACIÓN EN INTERNET (fichas y reseñas sobre ${need}; sirven para explicar qué equipo le conviene y por qué, nunca para precios, existencias, garantías ni envíos):\n${found}` : '';
-  const system = `${fixed}\n\n${facts}${research_}\n\n${guide}`
+  const system = `${fixed}\n\n${facts}${research_}\n\n${stateText(saleState(turns, customer, products))}\n\n${guide}`
     + (samples.length ? `\n\nASÍ RESPONDE BIEN ESTE NEGOCIO (imita el estilo; sus datos no valen para este cliente):\n${samples.map((e) => `Cliente: ${clean(e.customer_message)}\nRespuesta: ${clean(e.ideal_reply)}`).join('\n---\n')}` : '')
     + client;
   // El equipo ya le dio a este cliente un valor que no está en el inventario: puede ser un precio acordado.

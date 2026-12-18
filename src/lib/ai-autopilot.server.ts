@@ -7,6 +7,7 @@ import { AiError } from './ai-providers.server';
 import { findProfile } from './ai-writer.server';
 import { handOff, handoffFor, loadAlone, pendingOf, planHandOff, sendTime } from './ai-alone.server';
 import { takeForRespi } from './commerce.server';
+import { learn } from './ai-learn.server';
 import { inBusinessHours } from './analysis/rules';
 import { loadConfig, type IngestLine } from './ingest.server';
 import { canQuote } from './inventory';
@@ -41,6 +42,8 @@ export async function tick(db: Client, line: IngestLine, now = Date.now()): Prom
   const handoffTo = solo ? handoffFor(solo, { id: line.id, advisor_id: owner.data!.advisor_id, members: (owner.data!.line_members ?? []).map((m) => m.user_id) }) : null;
   const ctx: Ctx = { line, lineAdvisor: owner.data!.advisor_id, respiLine: !!handoffTo, handoffTo, auto, solo };
   if (auto || solo) await sendDue(db, ctx, now);
+  // Una vez por hora, Respi aprende de lo que el equipo hizo bien (ai-learn.server.ts). Nunca frena el pulso.
+  if (auto || solo) await learn(db, line.org_id, now);
   if (general?.enabled === false) return { more: false };
   return draftWaiting(db, ctx, auto ? general!.countdown_seconds : null, general?.auto_send_business_hours_only === true, now);
 }

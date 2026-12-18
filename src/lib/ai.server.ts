@@ -9,7 +9,7 @@ import { adviceProof } from './advice-proof.server';
 import { isCase, MEDIA_CASE, type CaseKey } from './handoff';
 import { AiError, testKey } from './ai-providers.server';
 import { advise, investigate, decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
-import { listProducts } from './inventory.server';
+import { listProducts, productsForAi } from './inventory.server';
 import { readAlone, saveAlone as storeAlone } from './ai-alone.server';
 import { sendMessage } from './send.server';
 import type { SendResult } from './send';
@@ -63,7 +63,7 @@ export async function loadTraining(s: Session): Promise<TrainingData> {
     s.admin.from('profiles').select('id,full_name,active').eq('org_id', org).order('full_name'),
     s.admin.from('ai_training_profiles').select('*').eq('org_id', org).order('created_at'),
     s.admin.from('ai_knowledge_items').select('id,profile_id,kind,title,content,enabled').eq('org_id', org).neq('kind', 'inventory').order('title').limit(500),
-    s.admin.from('ai_examples').select('id,profile_id,customer_message,ideal_reply').eq('org_id', org).order('created_at').limit(300),
+    s.admin.from('ai_examples').select('id,profile_id,customer_message,ideal_reply,notes').eq('org_id', org).order('created_at', { ascending: false }).limit(500),
     s.admin.from('org_settings').select('global_auto_send_enabled').eq('org_id', org).single(),
     readAlone(s.admin, org),
     s.admin.from('whatsapp_lines').select('id,display_name,phone,advisor_id,line_members(user_id)').eq('org_id', org).is('deleted_at', null).order('display_name'),
@@ -87,7 +87,7 @@ export async function loadTraining(s: Session): Promise<TrainingData> {
     people: (people.data ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name })),
     profiles: rows.map((p, i) => ({ ...toBehaviour(p), id: p.id, advisorId: p.advisor_id, keys: { groq: !!keys[i]!.groq, nvidia: !!keys[i]!.nvidia } })),
     knowledge: (knowledge.data ?? []).map((k) => ({ id: k.id, advisorId: advisorOf(k.profile_id), kind: (['faq', 'policy'] as const).find((x) => x === k.kind) ?? 'snippet', title: k.title ?? '', content: k.content, enabled: k.enabled ?? true })),
-    examples: (examples.data ?? []).map((e) => ({ id: e.id, advisorId: advisorOf(e.profile_id), customer: e.customer_message, reply: e.ideal_reply })),
+    examples: (examples.data ?? []).map((e) => ({ id: e.id, advisorId: advisorOf(e.profile_id), customer: e.customer_message, reply: e.ideal_reply, learned: e.notes?.startsWith('Aprendido:') ? e.notes.slice(11).trim() : null })),
     versions: (versions.data ?? []).flatMap((v) => {
       const snapshot = behaviour.safeParse(v.snapshot);
       return snapshot.success ? [{ id: v.id, advisorId: advisorOf(v.profile_id), version: v.version, at: v.created_at, by: people.data?.find((p) => p.id === v.created_by)?.full_name ?? '', behaviour: snapshot.data }] : [];
@@ -254,7 +254,7 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   // Una nota de voz, una llamada o un archivo: según la guía, lo atiende una persona.
   if (media) return blocked(`El cliente envió algo que Respi no puede leer (${(TYPE_LABEL[media.type] ?? 'adjunto').replace(/[[\]]/g, '')}).`, { siguiente_mejor_accion: media.type === 'call_log' ? 'Devuélvele la llamada.' : 'Ábrelo en el WhatsApp de la línea. Si me cuentas qué dice con «Pedir consejo», te ayudo a responderle.' }, false, MEDIA_CASE[media.type] ?? 'archivos');
   // Sola, cada línea puede tener su propia clave de Groq: así las consultas se reparten.
-  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await listProducts(db, chat.org_id), o.alone === true, chat.line_id);
+  const { result, ...w } = await write(db, chat.org_id, advisor, turns, customer, o.instruction, await productsForAi(db, chat.org_id), o.alone === true, chat.line_id);
   if ((await latestMessage(db, conversationId)) !== rows[0]!.id) { if (o.userId) throw new AiError('Llegó un mensaje nuevo mientras se redactaba. Pide el borrador otra vez.'); return null; }
   const guidance = { siguiente_mejor_accion: result.nextStep, datos_que_faltan: result.missing };
   if (result.silent) return blocked(result.reason, guidance);

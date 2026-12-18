@@ -28,6 +28,19 @@ export async function listProducts(db: Client, org: string): Promise<Product[]> 
   }
   return out;
 }
+/**
+ * Para la IA: el inventario leído hace menos de 30 s se reutiliza, porque cada respuesta lo necesita entero.
+ * Al cambiar un producto aquí se olvida. Lo que se muestra al equipo y la revisión de precios antes de enviar siempre leen de nuevo.
+ */
+const recent = new Map<string, { at: number; items: Product[] }>();
+const FRESH_MS = 30_000;
+export async function productsForAi(db: Client, org: string, now = Date.now()): Promise<Product[]> {
+  const hit = recent.get(org);
+  if (hit && now - hit.at < FRESH_MS) return hit.items;
+  const items = await listProducts(db, org);
+  recent.set(org, { at: now, items });
+  return items;
+}
 /** Todo el equipo puede consultar precios y existencias. */
 export async function getInventory(s: Session): Promise<Product[]> {
   return listProducts(s.admin, (await actor(s)).org);
@@ -35,6 +48,7 @@ export async function getInventory(s: Session): Promise<Product[]> {
 
 const toRow = ({ name, ...data }: ProductData) => ({ title: name, content: JSON.stringify(data), updated_at: new Date().toISOString() });
 export async function saveProduct(s: Session, { id, ...data }: ProductData & { id?: string | undefined }) {
+  recent.clear();
   const { org } = await trainer(s);
   const r = id ? await s.admin.from('ai_knowledge_items').update(toRow(data)).eq('id', id).eq('org_id', org).eq('kind', KIND)
     : await s.admin.from('ai_knowledge_items').insert({ ...toRow(data), org_id: org, kind: KIND });
@@ -45,12 +59,14 @@ async function removeMany(db: Client, org: string, ids: string[]) {
   for (let i = 0; i < ids.length; i += 100) check((await db.from('ai_knowledge_items').delete().eq('org_id', org).eq('kind', KIND).in('id', ids.slice(i, i + 100))).error);
 }
 export async function removeProduct(s: Session, id: string) {
+  recent.clear();
   const { org } = await trainer(s);
   await removeMany(s.admin, org, [id]);
   return null;
 }
 /** Actualiza los que ya existen y agrega los nuevos. Con `replace`, quita los que no vienen en el archivo. */
 export async function importProducts(s: Session, items: ProductData[], replace: boolean) {
+  recent.clear();
   const { org } = await trainer(s);
   const unique = [...new Map(items.map((p) => [productKey(p), p])).values()];
   const before = await listProducts(s.admin, org);

@@ -94,7 +94,8 @@ export interface TrainingData {
   people: { id: string; name: string }[];
   profiles: TrainingProfile[];
   knowledge: { id: string; advisorId: string | null; kind: KnowledgeInput['kind']; title: string; content: string; enabled: boolean }[];
-  examples: { id: string; advisorId: string | null; customer: string; reply: string }[];
+  /** learned: de dónde lo aprendió Respi sola (ai-learn.server.ts), o null si lo escribió una persona. */
+  examples: { id: string; advisorId: string | null; customer: string; reply: string; learned: string | null }[];
   versions: { id: string; advisorId: string | null; version: number; at: string | null; by: string; behaviour: Behaviour }[];
 }
 
