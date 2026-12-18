@@ -2,6 +2,8 @@ import { createFileRoute } from '@tanstack/react-router';
 import { z } from 'zod';
 import { verifyBridgeSignature, bridgeLineId } from '@/lib/bridge.server';
 
+/** Un mensaje trae como mucho 3000 caracteres de texto; con margen para lotes y datos de la línea. */
+const MAX_BODY = 2_000_000;
 const STATES = ['pending_qr', 'connecting', 'online', 'offline', 'logged_out', 'banned', 'error'] as const;
 const connectionEvent = z.object({ state: z.enum(STATES), phone: z.string().regex(/^\d{7,15}$/).nullish() });
 const heartbeatEvent = z.object({
@@ -21,7 +23,10 @@ export const Route = createFileRoute('/api/public/wa-ingest')({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        // Un evento del puente nunca pesa tanto: lo enorme se descarta (422, reintentarlo no sirve) antes de calcular la firma.
+        if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY) return new Response('Too large', { status: 422 });
         const raw = await request.text();
+        if (raw.length > MAX_BODY) return new Response('Too large', { status: 422 });
         const ok = await verifyBridgeSignature(raw, request.headers.get('x-timestamp'), request.headers.get('x-signature'), process.env['BRIDGE_HMAC_SECRET'] ?? '');
         if (!ok) return new Response('Unauthorized', { status: 401 });
         let body: unknown;

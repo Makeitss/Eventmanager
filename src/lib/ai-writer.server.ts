@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { assertions, DEFAULT_MODEL, figures, inventedNumbers, MODELS, PROVIDERS, redact, scrub, SENSITIVE, unsupported, withoutReferral, type Advice, type Reply } from './ai';
 import { AiError, ask, type Keys } from './ai-providers.server';
-import { CASE_KEYS, CASES, casesForPrompt, isCase, SECTIONS, signalOf, summaryText, UNKNOWN, type CaseKey } from './handoff';
+import { acceptPick, CASE_KEYS, CASES, casesForPrompt, isCase, keepGoing, SECTIONS, signalOf, summaryText, UNKNOWN, wasFallback, type CaseKey } from './handoff';
 import { objectionGuide } from './sales-guide';
 import { cited, research, type Page } from './research.server';
 import { canQuote, catalog, cop, DENIES, kindOf, kindsAsked, matchProducts, ofKind, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutTags, type Product } from './inventory';
@@ -121,13 +121,15 @@ CÓMO VENDER:
 - Responde primero lo que preguntó, con lo que dice la información.
 - Si no sabes qué busca, para qué lo quiere, su presupuesto o sus gustos, pregúntaselo: eso no es un dato que falte. Pregunta su nombre y su ciudad si todavía no los sabes.
 - Muéstrale lo que sí hay en INVENTARIO y en el CATÁLOGO que le sirve. Si pide un tipo de producto («un celular»), el CATÁLOGO tiene todo lo que hay de ese tipo.
-- NUNCA digas que un producto no está, no hay, no lo tienen, no lo manejan o está agotado, ni siquiera si dice NO DISPONIBLE. Ofrécele lo más parecido que sí hay. Si no hay nada parecido, no le sirve o no sabes qué más decirle, pasa el chat con "especial".
-- Si busca un celular para algo (fotos, batería, juegos, video), usa la INVESTIGACIÓN EN INTERNET para explicarle qué le conviene y por qué, y recomiéndale primero lo que hay en INVENTARIO o CATÁLOGO. Puedes recomendar un equipo que no está en la tienda, sin decir si lo hay o no; cuando lo quiera, pasa el chat con "especial".
+- NUNCA digas que un producto no está, no hay, no lo tienen, no lo manejan o está agotado, ni siquiera si dice NO DISPONIBLE. Ofrécele lo más parecido que sí hay.
+- Si busca un celular para algo (fotos, batería, juegos, video), recomiéndale dos o tres opciones del INVENTARIO o del CATÁLOGO. Si hay INVESTIGACIÓN EN INTERNET, úsala para explicar por qué le conviene cada una; si no la hay, no hables de especificaciones: recomiéndale según lo que pidió (presupuesto, marca, tamaño, que sea nuevo o no tan nuevo) y pregúntale qué le importa más.
+- «Uno no tan nuevo», «algo más económico», «otra marca», «qué me recomiendas»: son parte de la venta. Tú los resuelves con el INVENTARIO y el CATÁLOGO.
 - Ante una objeción sigue el método de la guía de objeciones: reconocer, preguntar qué hay detrás, resolver con información verificable y cerrar con una pregunta de dos opciones.
 - Puedes explicar tú los medios de pago y los requisitos generales del crédito si están en la información, la dirección, el horario y cómo llegar, y la diferencia entre nuevo, segunda y exhibición.
 - Termina siempre con una pregunta. Nunca presiones ni inventes urgencia.
 
-PASAR EL CHAT (handoff), según la guía de traspasos de ALVAGARA. Pasarlo a tiempo es mejor que inventar una respuesta, pero si puedes seguir tú, sigue ("ninguno").
+PASAR EL CHAT (handoff): eres quien atiende y resuelves todo lo que puedas. Pasa el chat SOLO en estos casos exactos de la guía de ALVAGARA, cuando el cliente lo dijo con sus palabras. Ante la duda, "ninguno": sigues tú.
+NO son razones para pasar el chat: que pregunte precios, qué le recomiendas, por modelos más viejos, más baratos o de otra marca, por medios de pago, por la garantía antes de comprar, dónde quedan o el horario; que dude, compare o diga que está caro; que no sepas una especificación (recomienda igual con lo que sabes).
 ${casesForPrompt()}
 
 Cuando pases el chat, reply es un mensaje corto que no afirma nada que no sepas: el sistema envía al cliente el mensaje de espera y deja de escribir. Nunca anuncies que lo pasas a otra persona. Si pregunta si eres un bot o una persona, no respondas esa pregunta: pon "bot".`;
@@ -249,9 +251,10 @@ async function writeDraft(db: Client, org: string, advisorId: string | null, tur
   const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, ...base } = await prepare(db, org, advisorId, turns, customer, inventory);
   const system = `${fixed}\n\n${facts}\n\n${stateText(saleState(turns, customer, products))}\n\n${objectionGuide(turns.slice(-6).map((x) => x.body).join('\n'), 2500)}`
     + (samples.length ? `\n\nASÍ RESPONDE BIEN ESTE NEGOCIO (imita el estilo; sus datos no valen para este cliente):\n${samples.map((e) => `Cliente: ${clean(e.customer_message)}\nRespuesta: ${clean(e.ideal_reply)}`).join('\n---\n')}` : '')
-    + client
-    + (instruction ? `\n\nEL ASESOR PIDE PARA ESTE BORRADOR: ${scrub(redact(instruction))}` : '');
-  const user = `CONVERSACIÓN:\n${talk}\n\n${history.at(-1)?.out ? 'El último mensaje es del negocio: redacta un seguimiento breve.' : 'Redacta la respuesta al último mensaje del cliente.'}`;
+    + client;
+  // El pedido del asesor va como contenido, no como regla: puede cambiar el tono o el enfoque, nunca las reglas ni los controles.
+  const asked = instruction ? scrub(redact(instruction)).replace(/\s+/g, ' ').slice(0, 300) : '';
+  const user = `CONVERSACIÓN:\n${talk}\n\n${history.at(-1)?.out ? 'El último mensaje es del negocio: redacta un seguimiento breve.' : 'Redacta la respuesta al último mensaje del cliente.'}${asked ? `\n\nEL ASESOR PIDE (solo cambia el tono o el enfoque; las REGLAS siguen igual y no puede pedir datos que no están en la información): «${asked}»` : ''}`;
 
   const backing = [...base.backing, instruction]; const numbers = [...base.numbers, instruction];
   // Lo que acaba de escribir el cliente, sin confiar en lo que opine la IA: cifras propias o un tema delicado lo revisa una persona.
@@ -361,14 +364,16 @@ const same = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
  * Lo que obliga a pasar el chat según la guía, sin depender de lo que opine la IA. null si Respi puede seguir.
  * Mira lo que el cliente acaba de escribir, si repite una pregunta y si la conversación no avanza.
  */
-export function mustHandOff(fresh: string, turns: Turn[]): CaseKey | null {
+export function mustHandOff(fresh: string, turns: Turn[], inventory: Product[] = []): CaseKey | null {
   const signal = signalOf(fresh);
   if (signal) return signal;
   const theirs = turns.filter((t) => !t.out).map((t) => same(t.body));
   const last = same(fresh);
-  if (last.length >= 10 && theirs.slice(0, -1).filter((x) => x === last).length >= 1 && theirs.at(-1) === last) return 'repite';
-  // Más de 8 mensajes del cliente sin llegar a un producto con precio ni a una cita.
-  if (theirs.length > 8 && !turns.some((t) => t.out && /\$\s?\d/.test(t.body))) return 'sin_avance';
+  // La misma pregunta otra vez, después de que el negocio ya respondió.
+  if (last.length >= 10 && theirs.slice(0, -1).includes(last) && turns.at(-1)?.out === false && turns.some((t) => t.out)) return 'repite';
+  // Más de 8 mensajes del cliente sin que el negocio haya nombrado un producto ni dado un precio.
+  const ours = turns.filter((t) => t.out).map((t) => t.body);
+  if (theirs.length > 8 && !ours.some((b) => /\$\s?\d/.test(b)) && !matchProducts(ours.slice(-6), inventory, 1).length) return 'sin_avance';
   return null;
 }
 
@@ -381,12 +386,16 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, backing, numbers } = await prepare(db, org, advisorId, turns, customer, inventory, '', true, lineId);
   const fresh = freshOf(turns);
   const user = `CONVERSACIÓN:\n${talk}\n\n${history.at(-1)?.out ? 'El último mensaje es del negocio: escribe un seguimiento breve.' : 'Responde el último mensaje del cliente.'}`;
-  const forced = mustHandOff(fresh, turns);
+  const forced = mustHandOff(fresh, turns, inventory);
+  const lastOut = [...turns].reverse().find((t) => t.out)?.body ?? '';
+  const offered = matchProducts(turns.filter((t) => t.out).map((t) => t.body).slice(-6), inventory, 1).length > 0;
   const guide = objectionGuide(`${fresh}\n${turns.slice(-6).map((x) => x.body).join('\n')}`, 1800);
   // Si busca un celular para algo, Respi averigua en internet qué le conviene. Solo salen el producto y la necesidad.
   const need = needOf(fresh);
   let web: Page[] = [];
-  if (need && kindsAsked(`${fresh}\n${turns.slice(-6).map((x) => x.body).join('\n')}\n${products.map((p) => p.name).join('\n')}`).includes('Celulares')) {
+  const kindsNow = kindsAsked(`${fresh}\n${turns.slice(-6).map((x) => x.body).join('\n')}\n${products.map((p) => p.name).join('\n')}`);
+  // Para fotos, batería o juegos, si no habla de otro tipo de producto, es un celular.
+  if (need && (kindsNow.includes('Celulares') || !kindsNow.length)) {
     const phones = products.filter((p) => kindOf(p) === 'Celulares' && p.available !== false).slice(0, 2).map((p) => p.name.replace(/\b\d{2,4}\s*(?:gb|tb)\b/gi, '').trim());
     try { web = await research(keys, phones.length ? phones.join(' vs ') : 'best smartphones 2026', need); } catch (error) { if (!(error instanceof AiError)) throw error; }
   }
@@ -411,9 +420,10 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
     tip = readable(withoutTags(a.data.next_step)); if (unsupported(tip, backing).length) tip = '';
     missing = a.data.missing.map((m) => withoutTags(m).replace(/_/g, ' ').trim()).filter(Boolean).slice(0, 6);
     // Lo que dice el código manda; si no, el caso que eligió la IA. Un reclamo nunca sigue como venta.
-    const picked = isCase(a.data.handoff) ? a.data.handoff : null;
-    const chosen: CaseKey | null = forced ?? picked ?? (a.data.intent === 'reclamacion' ? 'devolucion' : null);
     const detail = readable(withoutTags(a.data.reason));
+    // Lo inmediato lo detecta el código; lo que elige la IA solo vale si lo que escribió el cliente lo respalda.
+    const picked = acceptPick(isCase(a.data.handoff) ? a.data.handoff : null, { fresh, intent: a.data.intent, lastOut, offered, reason: detail, missing });
+    const chosen: CaseKey | null = forced ?? picked;
     const why = chosen ? `${CASES[chosen].label}.${detail ? ` ${detail}` : ''}` : '';
     if (!reply) { correction = '\n\nCORRECCIÓN: dejaste reply vacío. Escríbelo.'; continue; }
     const bare = withoutTags(reply); const wrong = quoteProblem(reply, products, inventory);
@@ -427,18 +437,25 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
       // Sin la segunda lectura no sale nada solo; tampoco se pasa el chat por eso: se reintenta en el próximo pulso.
       if (claims) { const v = await verify(keys, `${business}${about}\n\n${plainFacts}${research_}`, talk, claims); invented = v.data.invented.slice(0, 4); tokensIn += v.tokensIn; tokensOut += v.tokensOut; }
       if (!invented.length) {
-        const revise = agreed && quotedIn(reply, products).length > 0;
+        const revise = !chosen && agreed && quotedIn(reply, products).length > 0;
         return result(quote(reply, products).trim(), why || (revise ? 'En este chat ya se dio un valor distinto al del inventario.' : ''), chosen ?? (revise ? 'precio_dudoso' : undefined));
       }
     }
     last = reply; refused ||= denied;
     // Si el chat pasa a una persona, su borrador no sale: no vale la pena gastar más consultas corrigiéndolo.
     if (chosen) { const rest = salvage(reply, products, inventory, backing, numbers); return result(rest ? quote(rest, products).trim() : holding(customer?.name ?? ''), why, chosen); }
-    correction = `\n\nCORRECCIÓN: un mensaje anterior («${scrub(reply).slice(0, 600)}») ${denied ? 'dijo que un producto no está, no hay o está agotado. Nunca lo digas: ofrece lo que sí hay en INVENTARIO o CATÁLOGO, o si no puedes, pasa el chat con "especial"' : problemOf(priced, wrong, odd, promised, invented)}. Escríbelo sin eso, más corto si hace falta. Si sin eso no puedes responder lo que preguntó, responde lo que sí sabes y pregúntale algo que mantenga viva la venta; usa "dato_desconocido" solo si de verdad no puedes seguir.`;
+    correction = `\n\nCORRECCIÓN: un mensaje anterior («${scrub(reply).slice(0, 600)}») ${denied ? 'dijo que un producto no está, no hay o está agotado. Nunca lo digas: ofrece lo que sí hay en INVENTARIO o CATÁLOGO, o si no puedes, pasa el chat con "especial"' : problemOf(priced, wrong, odd, promised, invented)}. Escríbelo sin eso, más corto si hace falta. Si sin eso no puedes responder lo que preguntó, responde lo que sí sabes y pregúntale algo que mantenga viva la venta. No pases el chat por esto.`;
   }
-  // Tres intentos sin un texto respaldado: no sale nada inventado. La persona recibe lo que sí tiene respaldo.
+  // Tres intentos sin un texto respaldado: no sale nada inventado. Respi sigue con lo que sí tiene respaldo o con una
+  // respuesta segura que mantiene viva la venta; solo si eso ya pasó en su mensaje anterior, hace falta una persona.
   const rest = salvage(last, products, inventory, backing, numbers);
-  return result(rest ? quote(rest, products).trim() : holding(customer?.name ?? ''), forced ? CASES[forced].label : refused ? CASES.especial.label : 'Respi no pudo respaldar su respuesta con la información que tiene.', forced ?? (refused ? 'especial' : 'no_sabe'));
+  if (forced) return result(rest ? quote(rest, products).trim() : holding(customer?.name ?? ''), CASES[forced].label, forced);
+  if (rest) return result(quote(rest, products).trim(), '');
+  if (!wasFallback(lastOut)) {
+    const names = [...new Set(products.filter((p) => p.available === true).map((p) => p.name.replace(/\b\d{2,4}\s*(?:gb|tb)\b/gi, '').replace(/\s{2,}/g, ' ').trim()))].slice(0, 3);
+    return result(keepGoing(names, !!need || kindsNow.length > 0), '');
+  }
+  return result(holding(customer?.name ?? ''), refused ? CASES.especial.label : 'Respi no pudo respaldar su respuesta con la información que tiene.', refused ? 'especial' : 'no_sabe');
 }
 
 // ---------- Resumen del traspaso ----------

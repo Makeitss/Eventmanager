@@ -25,14 +25,14 @@ describe('Respi atiende sola', () => {
       ['es la tercera vez que pregunto', 'molesto'], ['el celular no prende', 'falla'], ['quiero hacer valer la garantía', 'garantia'], ['quiero la devolución', 'devolucion'],
       ['me llegó otro color', 'equivocado'], ['me cobraron de más', 'cobro'], ['no me ha llegado el pedido', 'pedido'], ['¿eres un bot?', 'bot'], ['¿esto es automático?', 'bot'],
       ['quiero hablar con el gerente', 'gerente'], ['quiero hablar con una persona', 'persona'], ['llámame por favor', 'llamada'], ['no puedo escribir', 'no_escribe'],
-      ['no me entiendes', 'no_entendido'], ['yo ya les compré', 'ya_cliente'], ['¿a qué cuenta consigno?', 'pagar'], ['ya te transferí', 'comprobante'],
+      ['no me entiendes', 'no_entendido'], ['¿a qué cuenta consigno?', 'pagar'], ['ya te transferí', 'comprobante'],
       ['sepáramelo', 'separar'], ['¿me lo puedes separar?', 'separar'], ['voy hoy a la tienda', 'visita'], ['mañana paso', 'visita'], ['me llevo el de 256 negro', 'elige'],
       ['¿a nombre de quién sale la factura?', 'factura_datos'],
     ];
     for (const [text, key] of cases) expect(signalOf(text), text).toBe(key);
   });
   it('lo que Respi atiende sola no es una señal de traspaso', () => {
-    for (const s of ['Hola', 'busco un celular bueno para fotos', 'cuánto vale el iPhone 15', '¿tiene garantía?', '¿qué métodos de pago reciben?', '¿reciben tarjeta de crédito?', 'está muy caro', '¿tienen tienda física?', '¿dónde quedan?', 'cuánto vale el robot aspiradora', 'tienen inteligencia artificial en ese celular?'])
+    for (const s of ['Hola', 'busco un celular bueno para fotos', 'cuánto vale el iPhone 15', '¿tiene garantía?', '¿qué métodos de pago reciben?', '¿reciben tarjeta de crédito?', 'está muy caro', '¿tienen tienda física?', '¿dónde quedan?', 'cuánto vale el robot aspiradora', 'tienen inteligencia artificial en ese celular?', '¿qué cubre por garantía?', 'yo ya les compré antes, quiero otro'])
       expect(signalOf(s), s).toBe(null);
   });
   it('cada caso tiene su mensaje de espera; si pregunta por un bot, ninguno', () => {

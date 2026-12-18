@@ -19,6 +19,8 @@ const lineInput = z.object({ lineId: z.string().uuid() });
 export const getBridgeOverview = createServerFn({ method: 'GET' })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    // Solo quien administra las líneas consulta el servidor del puente: así nadie más lo pone a trabajar ni ve sus líneas.
+    if (!(await isManager(context.supabase))) return { configured: bridgeConfigured(), reachable: false, latencyMs: null, keyOk: null, lines: [] };
     const r = await context.supabase.from('whatsapp_lines').select('id,display_name,phone,status,send_enabled,send_rate_per_hour,last_heartbeat_at,heartbeat,bridge_session_id').is('deleted_at', null).order('display_name');
     if (r.error) throw new Error('No se pudieron leer las líneas');
     const configured = bridgeConfigured();

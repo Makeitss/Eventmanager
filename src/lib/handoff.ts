@@ -111,7 +111,8 @@ export const SIGNALS: [CaseKey, RegExp][] = [
   ['legal', /abogad|polic[ií]a|fiscal[ií]a|\bdemand(?:a|ar|arlos)\b/i],
   ['molesto', /(?:segunda|tercera|cuarta) vez que (?:pregunto|escribo|les escribo)|nadie (?:me )?(?:responde|contesta)|(?:mal|p[eé]simo|horrible|qu[eé] mal) servicio|llevo (?:horas|rato|d[ií]as) esperando|no me (?:han )?(?:respondido|contestado)|no me (?:responden|contestan|respondieron)/i],
   ['falla', /no (?:me )?(?:prende|enciende|funciona|carga|sirve)\b|se (?:me )?apaga|se (?:me )?(?:da[ñn][oó]|rompi[oó]|tote[oó])|la bater[ií]a no (?:me )?dura|sali[oó] malo|(?:tiene|present[aó]) (?:una )?falla/i],
-  ['garantia', /(?:hacer valer|reclamar|usar|aplicar) la garant|por garant[ií]a/i],
+  // «¿Qué cubre la garantía?» es una pregunta antes de comprar: la responde Respi.
+  ['garantia', /(?:hacer valer|reclamar|usar|aplicar|hacer efectiva) la garant|lo (?:llevo|mando|dejo|traigo) (?:a|por) garant/i],
   ['devolucion', /devoluci|devolver(?:lo|la|les)?\b|devuelv|reembols|quiero mi (?:plata|dinero)|(?:lo|la) quiero cambiar|cambiar(?:lo|la) por otr/i],
   ['equivocado', /me (?:lleg[oó]|enviaron|mandaron) (?:otro|otra|uno distinto|una distinta)|no es lo que (?:ped[ií]|compr[eé])|lleg[oó] (?:golpead|da[ñn]ad|rot)/i],
   ['cobro', /cobraron (?:de m[aá]s|doble|dos veces)|pagu[eé] dos veces|no me aparece el pago|cobro (?:doble|equivocado|de m[aá]s)/i],
@@ -124,7 +125,6 @@ export const SIGNALS: [CaseKey, RegExp][] = [
   ['llamada', /ll[aá]m(?:ame|enme|eme)\b|me (?:puedes|puede|pueden|podr[ií]as) llamar|me llaman\b|te dejo mi (?:n[uú]mero|cel)/i],
   ['no_escribe', /no puedo escribir|por escrito no|no s[eé] escribir/i],
   ['no_entendido', /no me entiendes|no me est[aá]s entendiendo|eso no (?:fue|es) lo que pregunt|ya te (?:lo )?dije/i],
-  ['ya_cliente', /ya (?:les|te) (?:hab[ií]a )?compr[eé]|soy (?:su |tu )?cliente/i],
   ['comprobante', /comprobante|soporte de pago|ya (?:te |les )?(?:pagu[eé]|consign[eé]|transfer[ií])/i],
   ['pagar', /c[oó]mo (?:te |les |le )?(?:pago|cancelo|consigno|transfiero)\b|a (?:qu[eé]|cu[aá]l) cuenta|n[uú]mero de (?:la )?cuenta|datos (?:para|de) (?:pago|pagar|consignar|transferir|la cuenta)|link de pago|p[aá]s(?:a|e)me (?:la cuenta|el link|el nequi|los datos)|me (?:mandas|env[ií]as|pasas) el (?:link|nequi)/i],
   ['separar', /sep[aá]r(?:a|e)(?:me)?(?:lo|la)\b|separ(?:arlo|arla|ármelo|ármela)|me (?:lo|la) (?:separas|separan|apartas|apartan|puedes separar|puedes apartar)|no (?:lo|la) vendas|ap[aá]rt(?:a|e)(?:me)?(?:lo|la)\b/i],
@@ -136,6 +136,62 @@ export const SIGNALS: [CaseKey, RegExp][] = [
 export const signalOf = (text: string): CaseKey | null => SIGNALS.find(([, rx]) => rx.test(text))?.[0] ?? null;
 /** Adjuntos que Respi no puede leer: el tipo de mensaje dice qué caso es. */
 export const MEDIA_CASE: Record<string, CaseKey> = { ptt: 'audio', audio: 'audio', call_log: 'llamo', sticker: 'confuso' };
+
+// ---------- Lo que propone la IA tiene que estar en lo que escribió el cliente ----------
+// La IA tiende a pasar de más: «me gustaría uno no tan nuevo» no es un pedido especial. Un caso que elige la IA solo vale
+// si las palabras del cliente lo respaldan; si no, Respi sigue atendiendo. Lo inmediato lo detecta el código (SIGNALS).
+const POSTSALE = /compr[eé]|me (?:lleg|vendieron|entregaron|enviaron)|mi (?:pedido|equipo|celular|compra)|pedido|factura|garant|devol|cambi|cobr|da[ñn]|falla|no (?:me )?(?:prende|funciona|carga|sirve|enciende)|roto|defect|se apaga|calienta/i;
+const EVIDENCE: Partial<Record<CaseKey, { test: (s: string) => boolean }>> = {
+  insultos: { test: (s: string) => /(?:\b[A-ZÁÉÍÓÚÑ]{4,}\b\W*){3,}|!{3,}/.test(s) || /\b(?:hp|hdp|malparid|gonorrea|idiota|est[uú]pid|imb[eé]cil|pendej|mierda|maric|careverga|hijue|in[uú]til|basura|porquer[ií]a)/i.test(s) },
+  estafa: /estaf|ladr[oó]n|ladrones|fake|me robaron|enga[ñn]|tumbad|falso|mentiros/i, denuncia: /denunc|\bsic\b|superintendencia|redes|publicar|queja formal/i,
+  legal: /abogad|polic[ií]a|fiscal|demand|legal|juzgado/i, fraude: /a nombre de|de otra persona|tercero|datos de (?:mi|otr)|comprobante|editad/i,
+  delicada: /emergencia|hospital|enferm|muri[oó]|falleci|violencia|accidente|amenaz|me pegan|maltrat/i,
+  por_nombre: /(?:con|que me atienda|hablar con|atendi[oó]|me atendi[oó]) (?:la |el |a )?(?:señorita |señor |asesora? )?\p{Lu}\p{Ll}{2,}/u,
+  molesto: /!{2,}|nadie|todav[ií]a|esperando|p[eé]sim|horrible|mal servicio|demora|cansad|hart[oa]|qu[eé] mal|no (?:me )?(?:responden|contestan|respondieron)/i,
+  persona: /persona|humano|asesor|vendedor|alguien|real/i,
+  bot: /bot|robot|m[aá]quina|autom[aá]tic|\bia\b|inteligencia|humano|eres real|una persona/i,
+  gerente: /gerente|due[ñn][oa]|jef[ea]|encargad|administrador/i,
+  llamada: /llam|ll[aá]ma/i, no_escribe: /escrib|audio|voz/i,
+  documentos: /c[eé]dula|documento|recibo|desprendible|extracto|pasaporte|\bppt\b/i,
+  // Preguntar qué medios reciben no es pagar: eso lo responde Respi.
+  pagar: { test: (s: string) => /pag(?:ar|o|ue|arte|arles)|consign|transfer|nequi|daviplata|link de pago|n[uú]mero de cuenta/i.test(s) && !/(?:qu[eé]|cu[aá]les?) (?:medios|m[eé]todos|formas)|reciben|aceptan|se puede pagar con|puedo pagar con/i.test(s) },
+  comprobante: /comprobante|transfer[ií]|consign[eé]|pagu[eé]|soporte/i,
+  separar: /separ|apart|reserv/i, visita: /\b(?:voy|paso|ir[eé]|caigo|vamos)\b.*\b(?:hoy|ma[ñn]ana|tienda|all[aá]|ahorita|esta tarde|s[aá]bado|domingo|lunes|martes|mi[eé]rcoles|jueves|viernes)\b|agend|\bvisit(?:a|arlos|arles|ar)\b|\bcita\b/i,
+  elige: /llevo|lo compro|la compro|me quedo con|quiero (?:ese|esa|el de|la de)|ese me sirve|esa me sirve/i,
+  factura_datos: /factura/i, varios: /\b(?:\d+|dos|tres|cuatro|cinco|seis|varios|varias) (?:iguales|unidades|celulares|equipos|tel[eé]fonos)/i,
+  precio_dudoso: /\$|\d{3}|anuncio|publicaci|promo|oferta|vi que|dec[ií]a/i,
+  no_entendido: /entiend|no fue lo que|ya te dije|te pregunt[eé]/i,
+};
+/** Para los casos «al confirmar»: la pregunta de la guía ya se hizo en el último mensaje del negocio. */
+const ASKED: Partial<Record<CaseKey, RegExp>> = {
+  mayorista: /unidades|cu[aá]nt[oa]s|ciudad/i, credito: /inicial|qu[eé] equipo|cu[aá]l/i, extranjero: /documento|contado|cr[eé]dito/i,
+  descuento: /cu[aá]nto|propon|presupuesto|qu[eé] equipo/i, parte_pago: /fotos?|bater[ií]a|qu[eé] equipo|modelo/i, envio: /ciudad|qu[eé] equipo|d[oó]nde/i,
+  competencia: /tienda|versi[oó]n|d[oó]nde/i, especial: /modelo|para cu[aá]ndo|exact/i, empresa: /unidades|empresa|cu[aá]nt[oa]s|datos|nit/i,
+};
+/** Datos del negocio que de verdad faltan: un consejo o una recomendación nunca son «no sé». */
+const BUSINESS_FACT = /env[ií]o|enví|domicilio|garant|horario|direcci|ubicaci|cr[eé]dito|financ|medios? de pago|disponib|existenc|llega|fecha|pol[ií]tica|devoluc|factur|ciudad|repuesto|servicio t[eé]cnico/i;
+
+export interface Pick { fresh: string; intent: string; lastOut: string; offered: boolean; reason: string; missing: string[] }
+/** El caso que eligió la IA, si lo que escribió el cliente lo respalda. null: Respi sigue atendiendo. */
+export function acceptPick(key: CaseKey | null, p: Pick): CaseKey | null {
+  if (!key || key === 'sistema') return null;
+  const c = CASES[key];
+  if (c.kind === 'POSVENTA' || ['devolucion', 'equivocado', 'cobro'].includes(key)) return ['posventa', 'reclamacion', 'problema'].includes(p.intent) && POSTSALE.test(p.fresh) ? key : null;
+  if (c.moment === 'confirmar') return ASKED[key]?.test(p.lastOut) && (key !== 'especial' || p.offered) ? key : null;
+  if (key === 'no_sabe') return BUSINESS_FACT.test(`${p.reason} ${p.missing.join(' ')}`) ? key : null;
+  const proof = EVIDENCE[key];
+  return proof?.test(p.fresh) ? key : null;
+}
+
+// Lo que escribe el código cuando ningún texto de la IA pasó los controles: no afirma nada y mantiene viva la venta.
+export const KEEP_GOING = 'Cuéntame un poco más para recomendarte bien:';
+/** El último mensaje del negocio ya fue uno de estos: si vuelve a pasar, ahí sí hace falta una persona. */
+export const wasFallback = (lastOut: string) => lastOut.startsWith(KEEP_GOING) || lastOut.includes('Déjame confirmarlo bien para no darte un dato equivocado');
+/** Una respuesta segura: los productos que sí hay (sin precio ni características) o la pregunta de qué necesita. */
+export function keepGoing(names: string[], knowsNeed: boolean) {
+  if (names.length >= 2) return `${KEEP_GOING} tengo opciones como ${names.slice(0, -1).join(', ')} y ${names.at(-1)}. ¿Cuál te gustaría que te cuente primero, o qué es lo que más te importa en el equipo?`;
+  return knowsNeed ? `${KEEP_GOING} ¿qué presupuesto tienes en mente y prefieres alguna marca? Así te muestro las mejores opciones.` : `${KEEP_GOING} ¿para qué lo vas a usar principalmente y qué presupuesto tienes en mente?`;
+}
 
 // ---------- Resumen para quien recibe el chat ----------
 /** Primera línea del resumen: así lo reconoce la pantalla entre las notas del chat. */

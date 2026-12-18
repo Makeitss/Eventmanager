@@ -6,11 +6,11 @@ import type { Database } from '@/integrations/supabase/types';
 import { TYPE_LABEL } from './analysis/rules';
 import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AloneSettings, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice, type SignedAdvice } from './ai';
 import { adviceProof } from './advice-proof.server';
-import { isCase, MEDIA_CASE, type CaseKey } from './handoff';
+import { isCase, MEDIA_CASE, waitMessage, type CaseKey } from './handoff';
 import { AiError, testKey } from './ai-providers.server';
 import { advise, investigate, decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
 import { listProducts, productsForAi } from './inventory.server';
-import { readAlone, saveAlone as storeAlone } from './ai-alone.server';
+import { readAlone, respiOf, saveAlone as storeAlone } from './ai-alone.server';
 import { sendMessage } from './send.server';
 import type { SendResult } from './send';
 
@@ -196,12 +196,13 @@ export async function tryReply(s: Session, advisorId: string | null, turns: Turn
   // En la cuenta de Respi se prueba como atiende sola: dice a quién pasaría el chat.
   const alone = await readAlone(s.admin, org);
   const solo = !!advisorId && alone.advisorId === advisorId;
-  const result = (await write(s.admin, org, advisorId, turns, null, '', await listProducts(s.admin, org), solo)).result;
+  const result = (await write(s.admin, org, advisorId, turns, null, '', await productsForAi(s.admin, org), solo)).result;
   if (!solo || !result.needsHuman) return result;
   // Con líneas elegidas, cada una tiene su asesor: el probador no está en ninguna línea.
   const one = alone.lines.length ? null : alone.handoffTo;
   const to = one ? await s.admin.from('profiles').select('full_name').eq('id', one).maybeSingle() : null;
-  return { ...result, handoff: to?.data?.full_name ?? 'el asesor de la línea' };
+  const notice = isCase(result.caseKey) ? waitMessage(result.caseKey, alone.message, true) : alone.message.trim() || null;
+  return { ...result, handoff: to?.data?.full_name ?? 'el asesor de la línea', notice };
 }
 
 // ---------- Borradores ----------
@@ -210,6 +211,9 @@ export async function latestMessage(db: Client, conversationId: string) {
   check(r.error);
   return r.data?.[0]?.id ?? null;
 }
+
+/** Lo que Respi no puede leer ni escuchar: según la guía, lo atiende una persona. */
+const UNREADABLE = new Set(['ptt', 'audio', 'image', 'video', 'document', 'call_log', 'album']);
 
 export async function readChat(db: Client, conversationId: string) {
   const c = await db.from('conversations').select('id,org_id,line_id,assigned_to,stage,models,products,contacts(display_name,phone,cities,do_not_contact),whatsapp_lines(advisor_id)').eq('id', conversationId).single();
@@ -242,7 +246,8 @@ export async function draftFor(db: Client, conversationId: string, o: { userId: 
   const advisor = o.alone && o.respi ? o.respi : read.advisor;
   // Si lo último es una foto o un audio sin texto, Respi no puede saber qué dice.
   const unread = rows.slice(0, Math.max(0, rows.findIndex((x) => x.from_me) === -1 ? rows.length : rows.findIndex((x) => x.from_me)));
-  const media = unread.find((x) => !x.body);
+  // Un sticker, un mensaje eliminado o un saludo automático no necesitan a nadie: Respi sigue con el texto.
+  const media = unread.find((x) => !x.body && UNREADABLE.has(x.type));
   const base = { org_id: chat.org_id, conversation_id: conversationId, line_id: chat.line_id, advisor_id: advisor, trigger_message_id: rows[0]!.id, countdown_seconds: o.countdown ?? 300 };
   const blocked = async (reason: string, guidance: object = {}, doNotContact = false, caseKey?: CaseKey): Promise<Drafted> => {
     check((await db.from('ai_drafts').update({ status: 'stale', resolved_at: new Date().toISOString() }).eq('conversation_id', conversationId).in('status', ['pending', 'editing', 'blocked'])).error);
@@ -275,8 +280,26 @@ async function visibleChat(s: Session, conversationId: string) {
   check(c.error);
   if (!c.data) throw new AiError('No tienes acceso a esta conversación.');
 }
+/**
+ * Pedir, cambiar, enviar o descartar un borrador es atender el chat: lo hace quien lo tiene asignado, cualquiera con acceso
+ * a la línea si no tiene dueño o lo atiende Respi, o un administrador. Un supervisor solo lee. Así nadie usa el borrador de otro.
+ */
+async function mayHandle(s: Session, conversationId: string) {
+  const c = await s.mine.from('conversations').select('id,org_id,line_id,assigned_to').eq('id', conversationId).maybeSingle();
+  check(c.error);
+  if (!c.data) throw new AiError('No tienes acceso a esta conversación.');
+  const [manager, admin] = await Promise.all([s.mine.rpc('is_manager'), s.mine.rpc('has_role', { _user_id: s.userId, _role: 'admin' })]);
+  check(manager.error ?? admin.error);
+  if (admin.data === true) return;
+  if (manager.data === true) throw new AiError('Tu rol es de solo lectura: no puedes responder en los chats.');
+  const owner = c.data.assigned_to;
+  if (!owner || owner === s.userId) return;
+  if (owner === (await respiOf(s.admin, c.data.org_id, c.data.line_id))) return;
+  throw new AiError('Este chat lo atiende otra persona: solo ella o un administrador puede usar su borrador.');
+}
 export async function suggest(s: Session, conversationId: string, instruction: string) {
-  await visibleChat(s, conversationId);
+  await actor(s);
+  await mayHandle(s, conversationId);
   await draftFor(s.admin, conversationId, { userId: s.userId, instruction, countdown: null });
   return null;
 }
@@ -291,7 +314,8 @@ export async function advice(s: Session, conversationId: string, question: strin
 }
 /** Pausa o reactiva a Respi en un chat. */
 export async function setChatAi(s: Session, conversationId: string, on: boolean) {
-  await visibleChat(s, conversationId);
+  await actor(s);
+  await mayHandle(s, conversationId);
   check((await s.admin.from('conversations').update({ ai_mode: on ? 'copilot' : 'off' }).eq('id', conversationId)).error);
   if (!on) check((await s.admin.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('conversation_id', conversationId).eq('status', 'pending')).error);
   return null;
@@ -318,6 +342,12 @@ async function liveDraft(s: Session, draftId: string) {
   if (r.data.status !== 'pending') throw new AiError('Este borrador ya fue enviado, descartado o reemplazado.');
   return r.data;
 }
+/** Un borrador que se va a enviar o descartar: además, quien lo usa debe atender el chat. */
+async function handledDraft(s: Session, draftId: string) {
+  const draft = await liveDraft(s, draftId);
+  await mayHandle(s, draft.conversation_id);
+  return draft;
+}
 interface DraftRow { id: string; conversation_id: string; body: string; prompt_version_id: string | null }
 async function feedback(db: Client, draft: DraftRow, outcome: string, final: string | null, reason: string | null) {
   const v = draft.prompt_version_id ? await db.from('ai_prompt_versions').select('profile_id').eq('id', draft.prompt_version_id).maybeSingle() : null;
@@ -326,7 +356,7 @@ async function feedback(db: Client, draft: DraftRow, outcome: string, final: str
 }
 
 export async function sendDraft(s: Session, draftId: string, text: string): Promise<SendResult> {
-  const draft = await liveDraft(s, draftId);
+  const draft = await handledDraft(s, draftId);
   if ((await latestMessage(s.admin, draft.conversation_id)) !== draft.trigger_message_id) {
     await expireDrafts(s.admin, draft.conversation_id);
     throw new AiError('La conversación cambió después de este borrador. Pide uno nuevo.');
@@ -358,10 +388,11 @@ export async function deliver(db: Client, reader: Client, userId: string | null,
 export async function discardDraft(s: Session, draftId: string, reason: string) {
   await actor(s);
   // El aviso de «Respi no contesta» también se puede quitar: no tiene texto que aprender.
-  const notice = await s.mine.from('ai_drafts').select('id').eq('id', draftId).eq('status', 'blocked').maybeSingle();
+  const notice = await s.mine.from('ai_drafts').select('id,conversation_id').eq('id', draftId).eq('status', 'blocked').maybeSingle();
   check(notice.error);
+  if (notice.data) await mayHandle(s, notice.data.conversation_id);
   if (notice.data) { check((await s.admin.from('ai_drafts').update({ status: 'discarded', resolved_by: s.userId, resolved_at: new Date().toISOString() }).eq('id', draftId).eq('status', 'blocked')).error); return null; }
-  const draft = await liveDraft(s, draftId);
+  const draft = await handledDraft(s, draftId);
   const r = await s.admin.from('ai_drafts').update({ status: 'discarded', resolved_by: s.userId, resolved_at: new Date().toISOString() }).eq('id', draft.id).eq('status', 'pending').select('id');
   check(r.error);
   if (r.data?.length) await feedback(s.admin, draft, 'discarded', null, reason || null);

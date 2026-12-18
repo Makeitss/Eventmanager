@@ -193,9 +193,11 @@ export async function saveTask(s: Session, input: TaskInput) {
 /** El seguimiento es de quien lo tiene a cargo: solo esa persona o un administrador lo cambia, completa o borra. */
 async function ownTask(s: Session, id: string) {
   const { admin } = await actor(s);
-  const r = await s.mine.from('tasks').select('id,assigned_to').eq('id', id).maybeSingle(); // RLS: los propios, o todos si es administrador o supervisor.
+  const r = await s.mine.from('tasks').select('id,assigned_to,conversation_id').eq('id', id).maybeSingle(); // RLS: los propios, o todos si es administrador o supervisor.
   check(r.error);
   if (!r.data) throw new CommerceError('No tienes acceso a este seguimiento.');
+  // Tenerlo asignado no alcanza: sin acceso vigente a la línea del chat, el seguimiento ya no es suyo para cambiarlo.
+  if (r.data.conversation_id && !admin) await visibleChat(s, r.data.conversation_id).catch(() => { throw new CommerceError('Ya no tienes acceso a la línea de este seguimiento.'); });
   if (!mayChangeTask(r.data.assigned_to, { id: s.userId, admin })) throw new CommerceError('Solo quien tiene este seguimiento o un administrador puede cambiarlo.');
 }
 

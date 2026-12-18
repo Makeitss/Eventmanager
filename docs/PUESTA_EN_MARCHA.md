@@ -135,3 +135,9 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 | Un mensaje queda en «Enviando» | El puente no contestó. Se resuelve solo en unos minutos: «enviado» o «No enviado». No lo repitas antes |
 
 En los fallos del puente, los mensajes recibidos esperan en la cola del puente y entran cuando se corrige.
+
+## Cambio pendiente en la base de datos (seguimientos)
+
+Hoy la regla `tasks_read` deja ver un seguimiento a quien lo tiene asignado aunque ya no tenga acceso a la línea del chat. La aplicación ya lo oculta y no deja cambiarlo, pero la regla de la base debe cerrarlo también. Mensaje para pegar en Lovable:
+
+> Cambia la política tasks_read de public.tasks para que exija acceso vigente a la línea del chat: USING (org_id = (select public.current_org()) AND (conversation_id IS NULL OR public.can_see_conversation(conversation_id)) AND (assigned_to = (select auth.uid()) OR (select public.is_manager()))). Además, revoca INSERT, UPDATE y DELETE sobre public.tasks para authenticated: los seguimientos se crean y cambian solo desde el servidor (src/lib/commerce.server.ts). No cambies nada más.

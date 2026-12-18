@@ -57,7 +57,15 @@ export function useTasks(view: TaskView = {}, enabled = true) {
       if (view.assignedTo) request = request.eq('assigned_to', view.assignedTo);
       const r = await request.order('due_at', { ascending: !view.done, nullsFirst: false }).limit(300);
       if (r.error) throw r.error;
-      return r.data.map((t): Task => ({
+      // Un seguimiento de un chat se ve solo con acceso vigente a su línea: los chats que no se pueden ver no vuelven.
+      const chats = [...new Set(r.data.map((t) => t.conversation_id).filter((x): x is string => !!x))];
+      const seen = new Set<string>();
+      for (let i = 0; i < chats.length; i += 100) {
+        const v = await supabase.from('conversations').select('id').in('id', chats.slice(i, i + 100));
+        if (v.error) throw v.error;
+        for (const c of v.data) seen.add(c.id);
+      }
+      return r.data.filter((t) => !t.conversation_id || seen.has(t.conversation_id)).map((t): Task => ({
         id: t.id, title: t.title, dueAt: t.due_at, assignedTo: t.assigned_to, done: t.done ?? false, contacted: t.contacted, contactedAt: t.contacted_at, notes: t.result_notes, chatId: t.conversation_id, contactId: t.contact_id,
         customer: t.contacts ? t.contacts.display_name ?? formatPhone(t.contacts.phone) : null,
       }));

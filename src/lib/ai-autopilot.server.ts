@@ -19,6 +19,8 @@ const SETTLE = 5; // Segundos de espera por si el cliente sigue escribiendo.
 const RECENT = 30 * 60; // Los chats viejos no reciben borradores al encender la IA.
 const LATE = 15 * 60_000; // Un envío que se atrasó tanto ya no sale solo.
 const MAX_IN_A_ROW = 3; // Después de esto debe entrar una persona: Respi no es un chat automático.
+/** Borrador atrasado que se vuelve a redactar. */
+const REDRAFT = 'Atrasado: se redacta de nuevo';
 const MAX_ALONE = 30; // Sola, Respi conversa; tantas respuestas seguidas sin una persona suelen ser otro bot o un error.
 type Alone = NonNullable<Awaited<ReturnType<typeof loadAlone>>>;
 function check(error: { message: string } | null) {
@@ -64,7 +66,7 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
   for (const draft of due.data ?? []) {
     const hold = async () => check((await db.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('id', draft.id).eq('status', 'pending')).error);
     const [chat, recent, line_] = await Promise.all([
-      db.from('conversations').select('id,org_id,line_id,contact_id,assigned_to,ai_mode').eq('id', draft.conversation_id).single(),
+      db.from('conversations').select('id,org_id,line_id,contact_id,assigned_to,ai_mode,last_t').eq('id', draft.conversation_id).single(),
       db.from('messages').select('from_me,source').eq('conversation_id', draft.conversation_id).order('t', { ascending: false }).limit(40),
       db.from('whatsapp_lines').select('status,send_enabled').eq('id', line.id).single(),
     ]);
@@ -79,10 +81,16 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
     const handing = pendingOf(draft.guidance);
     const stop = async (reason: string) => { await hold(); if (alone) await handOff(db, chat.data!, ctx.solo!, handing?.para ?? ctx.handoffTo!, handing ?? { borrador: draft.body, motivo: reason, caso: 'sistema' }); };
     if (draft.needs_human || chat.data!.ai_mode === 'off') { await hold(); continue; }
+    // Atrasada (por ejemplo, el puente estuvo caído): Respi la vuelve a redactar mientras el chat sea reciente.
+    if (late && alone && !handing && now - Date.parse(chat.data!.last_t ?? draft.scheduled_send_at) < (RECENT - 120) * 1000) {
+      check((await db.from('ai_drafts').update({ status: 'stale', block_reason: REDRAFT, resolved_at: new Date(now).toISOString() }).eq('id', draft.id).eq('status', 'pending')).error);
+      continue;
+    }
     if (late) { await stop('La respuesta se atrasó más de 15 minutos.'); continue; }
     if ((streak === -1 ? mine.length : streak) >= (alone ? MAX_ALONE : MAX_IN_A_ROW)) { await stop(`Ya respondió ${MAX_ALONE} veces seguidas sin una persona.`); continue; }
     // El precio pudo cambiar en el inventario mientras corría el contador.
-    const said = [...figures(draft.body)];
+    // Solo los precios ($): «5.000 mAh» no es un precio.
+    const said = [...figures((draft.body.match(/\$\s?\d[\d.,']*/g) ?? []).join(' '))];
     if (said.length) { const prices = new Set((await listProducts(db, line.org_id)).filter(canQuote).map((p) => String(p.price))); if (said.some((f) => !prices.has(f))) { await stop('El precio cambió en el inventario.'); continue; } }
     if (line_.data!.status !== 'online' || !line_.data!.send_enabled) continue; // Se intenta en el próximo pulso.
     // El contador pudo alargarse porque alguien empezó a escribir: se toma solo si sigue vencido.
@@ -107,7 +115,7 @@ async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, busi
   for (const chat of chats.data ?? []) {
     const { id } = chat;
     const latest = await latestMessage(db, id);
-    const seen = latest ? await db.from('ai_drafts').select('id').eq('conversation_id', id).eq('trigger_message_id', latest).limit(1) : null;
+    const seen = latest ? await db.from('ai_drafts').select('id').eq('conversation_id', id).eq('trigger_message_id', latest).or(`block_reason.is.null,block_reason.neq."${REDRAFT}"`).limit(1) : null;
     check(seen?.error ?? null);
     if (!latest || seen!.data?.length) continue;
     if (written) return { more: true }; // Uno por pulso: el puente pide el siguiente enseguida.
