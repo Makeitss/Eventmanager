@@ -81,7 +81,7 @@ export const discardInput = z.object({ draftId: id, reason: text(300).default(''
 export type KnowledgeInput = z.infer<typeof knowledgeInput>;
 export type ExampleInput = z.infer<typeof exampleInput>;
 /** Siempre trae un texto. Si falta un dato, `needsHuman` es true y `reason` dice qué confirmar: nunca sale solo. */
-export interface Reply { reply: string; silent: boolean; needsHuman: boolean; reason: string; nextStep: string; missing: string[]; sources: string[]; /** Solo en el probador de la cuenta de Respi: a quién pasaría el chat. */ handoff?: string; /** Respi sola: el caso de la guía de traspasos (src/lib/handoff.ts). */ caseKey?: string; /** Solo en el probador: el mensaje de espera que recibiría el cliente; null si no le escribe nada. */ notice?: string | null }
+export interface Reply { reply: string; silent: boolean; needsHuman: boolean; reason: string; nextStep: string; missing: string[]; sources: string[]; /** Solo en el probador de la cuenta de Respi: a quién pasaría el chat. */ handoff?: string; /** Respi sola: el caso de la guía de traspasos (src/lib/handoff.ts). */ caseKey?: string; /** Por qué la respuesta la armó el código con el inventario y no la IA. Se ve en el probador. */ byCode?: string; /** Solo en el probador: el mensaje de espera que recibiría el cliente; null si no le escribe nada. */ notice?: string | null }
 export interface TrainingProfile extends Behaviour { id: string; advisorId: string | null; keys: Record<Provider, boolean> }
 export interface TrainingData {
   canSetKey: boolean;

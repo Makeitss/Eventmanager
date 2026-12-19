@@ -150,11 +150,16 @@ async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, busi
     if (seen.data?.length) {
       // Tiene borrador y aun así el cliente sigue esperando: si nada va a salir, no puede quedarse sin nadie.
       const alive = seen.data.some((d) => d.status === 'editing' || d.status === 'discarded' || (d.status === 'pending' && d.scheduled_send_at !== null && Date.parse(d.scheduled_send_at) < Date.parse(NEVER) - 86_400_000) || d.block_reason?.startsWith('Este cliente pidió'));
-      if (mine && waited > STUCK && !alive && !coolingDown(`${id}:${latest}`, Date.now())) {
+      if (!mine || waited <= STUCK || alive || coolingDown(`${id}:${latest}`, Date.now())) continue;
+      // Primero la vuelve a redactar, una sola vez. Lo que pidió una persona, o un envío que pudo salir, no se repite.
+      const again = seen.data.every((d) => !d.needs_human && d.status === 'stale') ? await db.from('ai_drafts').select('id').eq('conversation_id', id).eq('trigger_message_id', latest).eq('block_reason', REDRAFT).limit(1) : null;
+      check(again?.error ?? null);
+      if (again && !again.data?.length) check((await db.from('ai_drafts').update({ block_reason: REDRAFT }).in('id', seen.data.map((d) => d.id))).error);
+      else {
         try { await handOff(db, chat, ctx.solo!, ctx.handoffTo!, { motivo: 'La respuesta de Respi no salió y el cliente sigue esperando.', borrador: '', caso: 'sistema' }); }
         catch (e) { failed.set(`${id}:${latest}`, Date.now()); console.error(`[ia] No se pudo pasar el chat: ${e instanceof Error ? e.message : 'error'}`); }
+        continue;
       }
-      continue;
     }
     if (written) return { more: true }; // Uno por pulso: el puente pide el siguiente enseguida.
     // Sin tiempo para un borrador completo: el puente pide otro pulso enseguida y se hace ahí, sin cortarse a medias.

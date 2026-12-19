@@ -35,13 +35,25 @@ describe('Respi sola contesta lo que le piden', () => {
     const x = await run([c('Hola'), r('Hola, ¿qué buscas?'), c('Un iphone 18 pro max')], 'Ana');
     expect(x.needsHuman).toBe(false); expect(x.reply).toContain('Ana, claro que sí'); expect(x.reply).toContain('iPhone 18 Pro Max de 1TB eSIM en azul y negro por $7.310.000');
   });
+  it('si lo que armaría el código ya se envió, lo dice de otra forma y explica por qué', async () => {
+    ai([null]);
+    const first = await run([c('hola'), r('Hola, ¿qué buscas?'), c('opciones de Samsung celular')]);
+    const x = await run([c('hola'), r('Hola, ¿qué buscas?'), c('opciones de Samsung celular'), r(first.reply), c('cuál de esos Samsung')]);
+    expect(x.reply).toMatch(/yo te recomiendo el Samsung/); expect(x.byCode).toContain('gpt-oss-120b: ocupado');
+  });
+  it('si la IA se libera en unos segundos, la espera y contesta ella', async () => {
+    let n = 0; const ok = JSON.stringify({ reply: 'Claro, el iPhone 17 de 256 GB está por [P1]. ¿Te gusta?', intent: 'interesado', handoff: 'ninguno', reason: '', next_step: '', missing: [] });
+    vi.stubGlobal('fetch', async (_: string, init: { body: string }) => (++n <= 2 ? new Response('', { status: 429, headers: { 'retry-after': '1' } }) : Response.json({ choices: [{ message: { content: init.body.includes('"required":["invented"]') ? '{"invented":[]}' : ok } }] })));
+    const x = await run([c('hola'), r('¿Qué buscas?'), c('iphone 17')]);
+    expect(x.reply).toContain('$3.310.000'); expect(x.byCode).toBeUndefined();
+  });
   it('si la pregunta no es de producto y la IA no responde, no inventa: se reintenta', async () => {
     ai([null]); await expect(run([c('¿dónde quedan?')])).rejects.toThrow();
   });
   it('un equipo que no está nunca sale, aunque la IA insista', async () => {
     ai(['Te recomiendo el Samsung Galaxy A55 en azul, es muy fluido. ¿Te gusta?']);
     const x = await run([c('opciones de Samsung celular')]);
-    expect(calls).toHaveLength(2); expect(calls[1]!.system).toContain('CORRECCIÓN'); expect(x.reply).not.toContain('A55'); expect(x.reply).toMatch(/A57|S25/); expect(x.reply).not.toMatch(/Buds/);
+    expect(calls).toHaveLength(1); expect(x.byCode).toContain('controles'); expect(x.reply).not.toContain('A55'); expect(x.reply).toMatch(/A57|S25/); expect(x.reply).not.toMatch(/Buds/);
   });
   it('el texto interno no le llega al cliente', async () => {
     ai(['[P1]: el sistema la cambia por el valor exacto. iPhone 18 Pro Max de 1 TB en azul. ¿Te gusta?']);

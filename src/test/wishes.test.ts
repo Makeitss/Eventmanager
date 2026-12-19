@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { forCustomer, isUsed, kindOf, kindsAsked, quote, quoteProblem, withoutBattery, type Product } from '@/lib/inventory';
 import { figures } from '@/lib/ai';
-import { compose, modelsIn, repeats, unknownModels, usedAsNew, wishOf, wishText, type Line } from '@/lib/wishes';
+import { compose, ignores, modelsIn, repeats, unknownModels, usedAsNew, wishOf, wishText, type Line } from '@/lib/wishes';
 
 const row = (name: string, price: number, i: number): Product => ({ id: `p${i}`, name, category: '', price, otherPrices: '', available: true, stock: 2, details: '' });
 const raw = ([
@@ -70,7 +70,7 @@ describe('entiende qué pidió', () => {
   it('si acepta lo que se le ofreció, sigue con eso', () => {
     const t = [c('Para cotizar un 18 pro'), r('El iPhone 18 Pro te lo confirmo aparte; te muestro el iPhone 18 Pro Max de 1 TB en azul o negro.'), c('Azul que precio')];
     const w = wishOf(t, stock); expect(w.insists).toBe(false); expect(names(w.picks)).toEqual(['iPhone 18 Pro Max de 1TB eSIM']);
-    expect(say(t)).toContain('en azul por $7.310.000');
+    expect(w.accepted).toBe(true); expect(say(t)).toContain('en azul por $7.310.000');
   });
   it('17 Pro de 256 no es el 17', () => {
     const w = wishOf([c('un celular 7 pro'), r('¿Para qué lo vas a usar?'), c('es 17 pro de 256')], stock);
@@ -97,7 +97,7 @@ describe('entiende qué pidió', () => {
     const t = [c('Necesito Un Equipo celular Rápido'), r('Te recomiendo el Xiaomi Note 17 5G.'), c('Quiero ver más opciones esa marca no me gusta ?'), r('¿Te interesan los Apple iPhone 13?'), c('No me gusta Apple'), r('¿Samsung?'), c('Si déjame ver opciones de Samsung'), r('Mira.'), c('Y algo mejor ?'), r('¿Cuál?'), c('En la línea S'), r('¿Presupuesto?'), c('Tengo 4 millones de presupuesto?')];
     const w = wishOf(t, stock);
     expect(w.refused.sort()).toEqual(['Apple', 'Xiaomi']); expect(w.brands).toEqual(['Samsung']); expect(w.budget).toBe(4000000);
-    expect(names(w.picks)).toEqual(['Samsung S25 Ultra 12/512GB', 'Samsung S25 FE 8/128GB']);
+    expect(names(w.picks)).toEqual(['Samsung S25 Ultra 12/512GB', 'Samsung S25 FE 8/128GB']); expect(say(t)).toMatch(/^Con tu presupuesto te recomiendo el Samsung S25 Ultra/);
   });
   it('un celular Samsung nunca es un reloj ni unos audífonos', () => {
     const w = wishOf([c('Estoy buscando un Samsung'), r('¿Qué modelo?'), c('Quiero es un celular'), c('Cuál me recomiendas?')], stock);
@@ -106,17 +106,25 @@ describe('entiende qué pidió', () => {
   it('PC gamer más económico con presupuesto: dice que se pasa y da lo que alcanza', () => {
     const t = [c('Necesito un pc gamer'), r('El MSI Cyborg por $4.010.000.'), c('Más económica'), r('¿Cuál es tu presupuesto?'), c('3 millones')];
     const w = wishOf(t, stock); expect(w.over).toBe(true); expect(names(w.picks).join()).toMatch(/Cyborg.*Dell/);
+    const cheap = [...t.slice(0, 3)]; expect(say(cheap)).toMatch(/Dell/); expect(say(cheap)).not.toMatch(/presupuesto\./);
+    expect(say([c('Necesito un pc gamer'), r('El MSI por $4.010.000 y el Dell por $1.610.000.'), c('Más económica')])).toMatch(/^La opción más económica que te puedo mostrar es el Dell/);
     expect(say(t)).toMatch(/se pasa un poco de tu presupuesto\. Dentro de tu presupuesto te puedo mostrar el Dell/);
   });
   it('un servidor para 80 usuarios no es un celular', () => {
     const w = wishOf([c('Estoy buscando un Samsung'), r('¿Fotos?'), c('Quisiera cotizar un servidor'), r('¿Para qué?'), c('Tengo una compañía donde operamos 80 Usuarios')], stock);
-    expect(w.outside).toBe('servidor'); expect(w.company).toBe(true); expect(w.picks).toEqual([]);
+    expect(say([c('Quisiera cotizar un servidor')])).toMatch(/para qué lo necesitas/); expect(w.outside).toBe('servidor'); expect(w.company).toBe(true); expect(w.picks).toEqual([]);
   });
   it('«cables de acero» no es pedir un accesorio, y responde por todo lo que nombró', () => {
     const w = wishOf([c('estoy buscando una tablet para el trabajo'), r('¿Para qué trabajo?'), c('para la planificación de cables de acero')], stock);
     expect(w.kinds).toEqual(['Tablets']);
     const two = wishOf([c('Hola quiero un iphone duo de 100 TB'), c('Y QUIERO EL PLAY STATION 6')], stock);
     expect(two.also).toEqual(['iPhone Duo de 100 TB: NO APARECE tal cual', 'PlayStation 6: NO APARECE tal cual']); expect(wishText(two)).toContain('respóndele por todos');
+    expect(say([c('quiero un iphone duo de 100 TB y el play station 6')])).toMatch(/^Sobre el iPhone Duo de 100 TB y el PlayStation 6, te los confirmo aparte/);
+  });
+  it('precio y confianza: atiende la duda sin afirmar datos', () => {
+    expect(say([c('quiero un samsung'), r('El A57 por $1.210.000.'), c('está muy caro')])).toMatch(/presupuesto tienes en mente/);
+    expect(say([c('me da miedo comprar por whatsapp, son confiables?')])).toMatch(/normal tener esa duda/);
+    expect(say([c('tienen el play station 6?')])).toMatch(/^Sobre el PlayStation 6, te lo confirmo aparte/);
   });
   it('un pedido sin producto no inventa nada', () => {
     expect(say([c('¿dónde quedan?')])).toBe(''); expect(say([c('quiero un samsung, ¿hacen envíos?')])).toBe('');
@@ -134,6 +142,12 @@ describe('controles de lo que escribe la IA', () => {
   it('nunca llama nuevo a un equipo con uso', () => {
     const w = wishOf([c('iphone 14 pro max de 256')], stock);
     expect(usedAsNew('Sí, son equipos nuevos.', w, stock)).toBe(true); expect(usedAsNew('No es nuevo: tiene uso y está verificado.', w, stock)).toBe(false);
+  });
+  it('detecta cuando no responde: pregunta qué busca o devuelve la frase', () => {
+    const w = wishOf([c('necesito un iPhone el mas novedoso')], stock);
+    expect(ignores('Hola, buenas tardes. Cuéntame, ¿qué estás buscando o en qué te puedo colaborar?', w, 'necesito un iPhone')).toBe(true);
+    expect(ignores('Hola, buenas tardes. Quisiera cotizar un servidor', wishOf([c('Quisiera cotizar un servidor')], stock), 'Quisiera cotizar un servidor')).toBe(true);
+    expect(ignores('Cuéntame, ¿qué estás buscando?', wishOf([c('hola')], stock), 'hola')).toBe(false);
   });
   it('detecta el mensaje repetido', () => {
     const b = 'Sí, tenemos el iPhone 18 Pro Max de 1 TB. Están disponibles en azul y en negro por el mismo precio. ¿Cuál color prefieres?';
