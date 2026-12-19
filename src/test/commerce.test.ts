@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { contactInput, fromLocalInput, mayChangeTask, mayEditCall, mayReassign, parseList, stageInput, toLocalInput } from "@/lib/commerce";
+import { contactInput, fromLocalInput, mayChangeStage, mayChangeTask, mayEditCall, mayReassign, parseList, stageInput, teammates, toLocalInput } from "@/lib/commerce";
 import { canSend } from "@/lib/send";
 import { dueGroup } from "@/lib/crm/commerce";
 
@@ -64,4 +64,22 @@ it("el supervisor solo lee: no envía mensajes", () => {
   expect(canSend({ manager: true, admin: false })).toBe(false);
   expect(canSend({ manager: true, admin: true })).toBe(true);
   expect(canSend({ manager: false, admin: false })).toBe(true);
+});
+
+it("la etapa de un chat no la cambia un compañero que solo lo ve", () => {
+  const advisor = { id: me, manager: false };
+  expect(mayChangeStage(other, advisor)).toBe(false);
+  expect(mayChangeStage(me, advisor)).toBe(true);
+  expect(mayChangeStage(null, advisor)).toBe(true);
+  expect(mayChangeStage(respi, advisor, respi)).toBe(true);
+  expect(mayChangeStage(other, { id: me, manager: true })).toBe(true);
+});
+
+it("un asesor solo recibe los nombres de quienes atienden sus líneas", () => {
+  const admin = "44444444-4444-4444-8444-444444444444";
+  const stranger = "55555555-5555-4555-8555-555555555555";
+  const known = teammates(me, [{ advisor_id: other }, { advisor_id: null }], [{ user_id: respi }], [{ user_id: admin }]);
+  expect([...known].sort()).toEqual([me, other, respi, admin].sort());
+  expect(known.has(stranger)).toBe(false);
+  expect([...teammates(me, [], [], [])]).toEqual([me]);
 });

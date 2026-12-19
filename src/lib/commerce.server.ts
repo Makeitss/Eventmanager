@@ -4,7 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 import type { CallInput } from './calls';
-import { mayChangeTask, mayEditCall, mayReassign, type AssignInput, type ContactInput, type Person, type StageInput, type TaskInput, type TaskResult } from './commerce';
+import { mayChangeStage, mayChangeTask, mayEditCall, mayReassign, teammates, type AssignInput, type ContactInput, type Person, type StageInput, type TaskInput, type TaskResult } from './commerce';
 import { loadConfig, recompute } from './ingest.server';
 
 type Client = SupabaseClient<Database>;
@@ -51,17 +51,36 @@ export async function audit({ admin, userId }: Session, org: string, action: str
   if (r.error) console.error(`[comercial] No se registró la auditoría de ${action}: ${r.error.message}`);
 }
 
-/** Nombres para asignar y traspasar. La RLS solo deja a cada asesor leer su propio perfil. */
+/**
+ * Nombres para asignar y traspasar. La RLS solo deja a cada asesor leer su propio perfil:
+ * aquí recibe, además, solo a quienes atienden alguna de sus líneas. El equipo completo lo ven administrador y supervisor.
+ */
 export async function listPeople(s: Session): Promise<Person[]> {
-  const { org } = await actor(s);
+  const { org, manager } = await actor(s);
+  let known: Set<string> | null = null;
+  if (!manager) {
+    const lines = await s.mine.from('whatsapp_lines').select('id,advisor_id').is('deleted_at', null); // RLS: solo sus líneas.
+    check(lines.error);
+    const ids = (lines.data ?? []).map((l) => l.id);
+    const [members, managers] = await Promise.all([
+      ids.length ? s.admin.from('line_members').select('user_id').in('line_id', ids) : null,
+      s.admin.from('user_roles').select('user_id').in('role', ['admin', 'supervisor']),
+    ]);
+    check(members?.error ?? managers.error);
+    known = teammates(s.userId, lines.data ?? [], members?.data ?? [], managers.data ?? []);
+  }
   const r = await s.admin.from('profiles').select('id,full_name').eq('org_id', org).eq('active', true).order('full_name');
   check(r.error);
-  return (r.data ?? []).map((p) => ({ id: p.id, name: p.full_name }));
+  return (r.data ?? []).filter((p) => !known || known.has(p.id)).map((p) => ({ id: p.id, name: p.full_name }));
 }
 
 // ---------- Etapas ----------
 export async function setStage(s: Session, input: StageInput) {
+  const { org, manager } = await actor(s);
   const chat = await visibleChat(s, input.conversationId);
+  const who = { id: s.userId, manager };
+  // Ver el chat no basta: la etapa la mueve quien lo atiende, quien toma uno libre o de Respi, o un administrador o supervisor.
+  if (!mayChangeStage(chat.assigned_to, who) && !mayChangeStage(chat.assigned_to, who, await (await import('./ai-alone.server')).respiOf(s.admin, org, chat.line_id))) throw new CommerceError('Este chat lo atiende otra persona. Solo ella, un administrador o un supervisor puede cambiar su etapa.');
   const config = await loadConfig(s.admin, chat.org_id);
   if (input.stage === null) {
     check((await s.admin.from('conversations').update({ stage_source: 'reglas' }).eq('id', chat.id)).error);

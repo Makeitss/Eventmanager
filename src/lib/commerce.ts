@@ -38,6 +38,12 @@ export interface Person { id: string; name: string }
 
 /** Traspasa un chat quien lo tiene, quien toma uno libre o uno que atiende Respi, o un administrador o supervisor. */
 export const mayReassign = (assignedTo: string | null, who: { id: string; manager: boolean }, respi: string | null = null) => who.manager || assignedTo === null || assignedTo === who.id || (respi !== null && assignedTo === respi);
+/** La etapa de un chat la cambia quien puede traspasarlo: nadie mueve la venta de otra persona. */
+export const mayChangeStage = mayReassign;
+/** Un asesor solo conoce a quienes atienden alguna de sus líneas: sus dueños, sus miembros y quienes ven todas. */
+export function teammates(me: string, lines: { advisor_id: string | null }[], members: { user_id: string }[], managers: { user_id: string }[]) {
+  return new Set([me, ...lines.flatMap((l) => (l.advisor_id ? [l.advisor_id] : [])), ...members.map((m) => m.user_id), ...managers.map((m) => m.user_id)]);
+}
 /** Un seguimiento lo cambia, completa o borra quien lo tiene a cargo, o un administrador. */
 export const mayChangeTask = (assignedTo: string | null, who: { id: string; admin: boolean }) => who.admin || assignedTo === who.id;
 /** Una llamada ya registrada por alguien solo la corrige esa persona o un administrador. `author` null: llegó por WhatsApp y nadie la ha completado. */

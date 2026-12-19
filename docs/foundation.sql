@@ -486,7 +486,7 @@ CREATE POLICY "ai_feedback_read" ON public.ai_feedback FOR SELECT TO authenticat
 CREATE POLICY "ai_classifications_read" ON public.ai_classifications FOR SELECT TO authenticated USING (public.can_see_conversation(conversation_id));
 CREATE POLICY "ai_review_queue_read" ON public.ai_review_queue FOR SELECT TO authenticated USING (public.can_see_conversation(conversation_id));
 CREATE POLICY "notes_read" ON public.notes FOR SELECT TO authenticated USING (public.can_see_conversation(conversation_id));
-CREATE POLICY "tasks_read" ON public.tasks FOR SELECT TO authenticated USING (org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR (select public.is_manager())));
+CREATE POLICY "tasks_read" ON public.tasks FOR SELECT TO authenticated USING (org_id=(select public.current_org()) AND (conversation_id IS NULL OR public.can_see_conversation(conversation_id)) AND (assigned_to=(select auth.uid()) OR (select public.is_manager())));
 CREATE POLICY "quick_replies_read" ON public.quick_replies FOR SELECT TO authenticated USING (org_id=(select public.current_org()));
 CREATE POLICY "stage_history_read" ON public.stage_history FOR SELECT TO authenticated USING (public.can_see_conversation(conversation_id));
 CREATE POLICY "alert_events_read" ON public.alert_events FOR SELECT TO authenticated USING (org_id=(select public.current_org()) AND (advisor_id=(select auth.uid()) OR public.can_see_line((select auth.uid()),line_id)));
@@ -496,10 +496,12 @@ CREATE POLICY "export_jobs_read" ON public.export_jobs FOR SELECT TO authenticat
 CREATE POLICY "audit_log_read" ON public.audit_log FOR SELECT TO authenticated USING (org_id=(select public.current_org()) AND (select public.is_manager()));
 CREATE POLICY "data_requests_read" ON public.data_requests FOR SELECT TO authenticated USING (EXISTS(SELECT 1 FROM public.contacts c WHERE c.id=contact_id) AND (select public.is_manager()));
 
-GRANT UPDATE(full_name,avatar_url,notif_prefs) ON public.profiles TO authenticated;
+-- profiles: desde el navegador solo las preferencias de avisos; organización, nombre y estado los cambia el servidor.
+GRANT UPDATE(notif_prefs) ON public.profiles TO authenticated;
 CREATE POLICY profiles_update ON public.profiles FOR UPDATE TO authenticated USING (id=(select auth.uid())) WITH CHECK(id=(select auth.uid()));
 -- contacts: sin UPDATE desde el navegador; la ficha se cambia solo por el servidor (commerce.server.ts).
-GRANT INSERT,UPDATE,DELETE ON public.tasks,public.notes TO authenticated;
+-- tasks: sin escritura desde el navegador; los seguimientos se crean y cambian solo por el servidor (commerce.server.ts).
+GRANT INSERT,UPDATE,DELETE ON public.notes TO authenticated;
 CREATE POLICY tasks_insert ON public.tasks FOR INSERT TO authenticated WITH CHECK(org_id=(select public.current_org()) AND assigned_to=(select auth.uid()) AND (conversation_id IS NULL OR public.can_see_conversation(conversation_id)));
 CREATE POLICY tasks_update ON public.tasks FOR UPDATE TO authenticated USING(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin'))) WITH CHECK(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin')));
 CREATE POLICY tasks_delete ON public.tasks FOR DELETE TO authenticated USING(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin')));

@@ -324,13 +324,13 @@ export async function setChatAi(s: Session, conversationId: string, on: boolean)
 const HOLD_MS = 120_000;
 /** Alguien está escribiendo: el contador no vence en los próximos dos minutos. */
 export async function holdDraft(s: Session, draftId: string) {
-  const draft = await liveDraft(s, draftId);
+  const draft = await handledDraft(s, draftId);
   const until = new Date(Date.now() + HOLD_MS).toISOString();
   check((await s.admin.from('ai_drafts').update({ scheduled_send_at: until }).eq('id', draft.id).eq('status', 'pending').lt('scheduled_send_at', until)).error);
   return null;
 }
 export async function stopCountdown(s: Session, draftId: string) {
-  const draft = await liveDraft(s, draftId);
+  const draft = await handledDraft(s, draftId);
   check((await s.admin.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('id', draft.id).eq('status', 'pending')).error);
   return null;
 }
@@ -343,7 +343,7 @@ async function liveDraft(s: Session, draftId: string) {
   if (r.data.status !== 'pending') throw new AiError('Este borrador ya fue enviado, descartado o reemplazado.');
   return r.data;
 }
-/** Un borrador que se va a enviar o descartar: además, quien lo usa debe atender el chat. */
+/** Un borrador que se va a enviar, descartar, retrasar o detener: además, quien lo usa debe atender el chat. */
 async function handledDraft(s: Session, draftId: string) {
   const draft = await liveDraft(s, draftId);
   await mayHandle(s, draft.conversation_id);

@@ -1,5 +1,6 @@
 # respondo · CRM ALVAGARA
 ## Solicitud actual
+- [x] Segunda revisión de seguridad: nadie cambia su organización; seguimientos visibles solo con acceso a la línea; etapa y contador de Respi solo para quien atiende el chat; cada asesor ve solo los nombres de su línea; «Unirme» no delata la actividad de otros.
 - [x] Revisión de seguridad: un chat se ve solo con acceso vigente a su línea; traspasos, seguimientos y llamadas ajenas quedan restringidos; la ficha del cliente ya no se edita desde el navegador; el supervisor no envía mensajes; lo investigado por Respi va firmado.
 - [ ] Publicar para que estas reglas del servidor lleguen a la aplicación publicada (las de la base ya están activas).
 - [x] Limpiar los datos operativos y de prueba, conservando cuentas, roles, ajustes, inventario, entrenamiento, líneas y sus vinculaciones.

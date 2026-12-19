@@ -41,8 +41,11 @@ export const requestAccess = createServerFn({ method: 'POST' })
       const error = total.error ?? email.error ?? whatsapp.error ?? sameIp?.error;
       if (error) throw new Error(error.message);
       // El límite va primero y cada intento cuenta, repetido o no: así la respuesta no revela si alguien ya pidió acceso.
-      if ((total.count ?? 0) >= TOTAL_HOUR || (sameIp?.count ?? 0) >= PER_IP_HOUR) return busy;
-      if ((email.count ?? 0) === 0 && (whatsapp.count ?? 0) === 0) {
+      // «Muchas solicitudes» solo se dice por los intentos del propio visitante: nunca delata cuánto piden los demás.
+      if ((sameIp?.count ?? 0) >= PER_IP_HOUR) return busy;
+      const flooded = (total.count ?? 0) >= TOTAL_HOUR;
+      if (flooded) console.warn('[unirme] Límite general por hora alcanzado: la solicitud no se guardó.');
+      if (!flooded && (email.count ?? 0) === 0 && (whatsapp.count ?? 0) === 0) {
         const saved = await admin.from('access_requests').insert(request);
         if (saved.error) throw new Error(saved.error.message);
       }
