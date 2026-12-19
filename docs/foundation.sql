@@ -506,8 +506,8 @@ CREATE POLICY tasks_insert ON public.tasks FOR INSERT TO authenticated WITH CHEC
 CREATE POLICY tasks_update ON public.tasks FOR UPDATE TO authenticated USING(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin'))) WITH CHECK(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin')));
 CREATE POLICY tasks_delete ON public.tasks FOR DELETE TO authenticated USING(org_id=(select public.current_org()) AND (assigned_to=(select auth.uid()) OR public.has_role((select auth.uid()),'admin')));
 CREATE POLICY notes_insert ON public.notes FOR INSERT TO authenticated WITH CHECK(author_id=(select auth.uid()) AND public.can_see_conversation(conversation_id));
-CREATE POLICY notes_update ON public.notes FOR UPDATE TO authenticated USING(author_id=(select auth.uid())) WITH CHECK(author_id=(select auth.uid()) AND public.can_see_conversation(conversation_id));
-CREATE POLICY notes_delete ON public.notes FOR DELETE TO authenticated USING(author_id=(select auth.uid()));
+CREATE POLICY notes_update ON public.notes FOR UPDATE TO authenticated USING(author_id=(select auth.uid()) AND public.can_see_conversation(conversation_id)) WITH CHECK(author_id=(select auth.uid()) AND public.can_see_conversation(conversation_id));
+CREATE POLICY notes_delete ON public.notes FOR DELETE TO authenticated USING(author_id=(select auth.uid()) AND public.can_see_conversation(conversation_id));
 GRANT UPDATE ON public.org_settings TO authenticated;
 CREATE POLICY settings_update ON public.org_settings FOR UPDATE TO authenticated USING(org_id=(select public.current_org()) AND public.has_role((select auth.uid()),'admin')) WITH CHECK(org_id=(select public.current_org()) AND public.has_role((select auth.uid()),'admin'));
 -- This is private provider configuration, never readable by browsers.

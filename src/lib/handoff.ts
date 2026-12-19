@@ -137,6 +137,19 @@ export const signalOf = (text: string): CaseKey | null => SIGNALS.find(([, rx]) 
 /** Adjuntos que Respi no puede leer: el tipo de mensaje dice qué caso es. */
 export const MEDIA_CASE: Record<string, CaseKey> = { ptt: 'audio', audio: 'audio', call_log: 'llamo', sticker: 'confuso' };
 
+const plainName = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/**
+ * El asesor que el cliente pidió por su nombre. Lo que escribe un cliente no le da a nadie un chat ni una línea:
+ * solo cuenta quien ya atiende esa línea (attends); a cualquier otra persona del equipo no se le pasa nada.
+ */
+export function namedAdvisor(said: string, people: { id: string; full_name: string }[], attends: ReadonlySet<string>, except?: string): string | null {
+  const text = ` ${plainName(said)} `;
+  return people.find((p) => {
+    const first = plainName(p.full_name.split(/\s+/)[0] ?? '').replace(/[^a-z]/g, '');
+    return p.id !== except && attends.has(p.id) && first.length >= 3 && new RegExp(`[^a-z]${first}[^a-z]`).test(text);
+  })?.id ?? null;
+}
+
 // ---------- Lo que propone la IA tiene que estar en lo que escribió el cliente ----------
 // La IA tiende a pasar de más: «me gustaría uno no tan nuevo» no es un pedido especial. Un caso que elige la IA solo vale
 // si las palabras del cliente lo respaldan; si no, Respi sigue atendiendo. Lo inmediato lo detecta el código (SIGNALS).
