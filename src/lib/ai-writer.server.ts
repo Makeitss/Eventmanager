@@ -4,12 +4,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { assertions, DEFAULT_MODEL, figures, inventedNumbers, MODELS, PROVIDERS, redact, scrub, SENSITIVE, unsupported, withoutReferral, type Advice, type Reply } from './ai';
 import { AiError, ask, quick, timeLeft, type Keys } from './ai-providers.server';
-import { acceptPick, CASE_KEYS, CASES, casesForPrompt, isCase, keepGoing, SECTIONS, signalOf, summaryText, UNCLEAR, UNKNOWN, wasFallback, type CaseKey } from './handoff';
+import { acceptPick, CASE_KEYS, CASES, casesForPrompt, isCase, keepGoing, SECTIONS, signalOf, summaryText, UNCLEAR, UNKNOWN, UNSURE, wasFallback, type CaseKey } from './handoff';
 import { objectionGuide } from './sales-guide';
 import { cited, research, type Page } from './research.server';
 import { brandOf, brandsAsked, canQuote, catalog, cop, DENIES, displayName, kindOf, kindsAsked, matchProducts, ofKind, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutBattery, withoutTags, type Product } from './inventory';
 import { CONDUCT, guideText, sayOf, guide as playsFor, asksInfo } from './playbook';
-import { acceptForeign, foreignIn, foreignReply, MIXED } from './foreign';
+import { acceptForeign, foreignIn, foreignReply, MIXED, unsure } from './foreign';
 import { ASKS_ADVICE, compose, direct, faq, ignores, LEAKS, needsPrice, PRICE_ASK, toneOf, YES, polish, repeats, unknownModels, usedAsNew, wishOf, wishText, type Wish } from './wishes';
 
 type Client = SupabaseClient<Database>;
@@ -572,7 +572,7 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   if (own_) return result(own_, '');
   if (rest && !LEAKS.test(rest) && !offList(rest).length && !repeats(quote(rest, products), sent)) return result(quote(rest, products).trim(), '');
   if (!wasFallback(lastOut)) {
-    if (!wish.kinds.length && !wish.picks.length && !wish.brands.length) return result(UNCLEAR, '');
+    if (!wish.kinds.length && !wish.picks.length && !wish.brands.length) return result(unsure(fresh, turns.filter((x) => !x.out).map((x) => x.body).slice(0, -1)) ? UNSURE : UNCLEAR, '');
     const said = turns.filter((x) => !x.out).map((x) => x.body).join('\n');
     const wantKinds = kindsAsked(said), wantBrands = brandsAsked(said);
     const fits = (p: Product) => p.available === true && (!wantKinds.length || wantKinds.includes(kindOf(p) ?? '')) && (!wantBrands.length || wantBrands.includes(brandOf(p) ?? ''));

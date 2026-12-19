@@ -1,26 +1,20 @@
 // Lo que no tiene NADA que ver con una tienda de tecnología (comida, ropa, carros, mascotas…). Es distinto de un equipo que solo
 // falta en el inventario: ese se asesora y su precio lo confirma una persona (needsPrice en wishes.ts). Solo aquí Respi dice
 // «no manejamos eso», y la frase la escribe siempre el código. Ante la duda no es ajeno.
-import { kindsAsked } from './inventory';
+import { brandsAsked, kindsAsked } from './inventory';
+import { CATEGORIES, TOPICS } from './foreign-words';
 import { modelsIn } from './wishes';
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const words = (s: string) => s.trim().split(/\s+/).map((w) => w.replace(/_/g, '\\s+')).join('|');
-/** Cosas ajenas, en singular; el plural se reconoce solo. «_» es un espacio. Sin palabras que también son de tecnología (manzana, ratón, tinta, escritorio…). */
-const THINGS = words(`
-  hamburguesa pizza perro_caliente salchipapa papas_fritas empanada arepa pollo carne pescado arroz sopa almuerzo desayuno cena comida domicilio_de_comida sushi taco burrito sandwich ensalada fruta verdura huevo leche queso pan torta pastel postre helado galleta chocolate dulce cafe tinto jugo gaseosa agua cerveza vino aguardiente ron whisky licor cigarrillo mercado
-  ropa camisa camiseta pantalon jean falda vestido blusa chaqueta saco buzo sudadera uniforme medias calzones boxers brasier zapato tenis zapatilla sandalia bota tacones gorra sombrero correa bolso cartera maleta joya anillo collar arete pulsera_de_oro cadena_de_oro
-  carro automovil camioneta camion motocicleta bicicleta cicla llanta gasolina repuesto_de_carro
-  casa apartamento lote finca arriendo habitacion bodega
-  perrito perro gato cachorro mascota pajaro caballo vaca concentrado_para_perro comida_para_perro
-  medicamento medicina pastilla acetaminofen ibuprofeno jarabe vacuna crema perfume loción locion maquillaje labial shampoo champu jabon desodorante peluca
-  mueble sofa colchon cama silla mesa armario closet cortina cobija almohada olla sarten vajilla licuadora_de_mano escoba cemento ladrillo pintura madera martillo taladro
-  flor rosas ramo_de_flores peluche muneca juguete balon pelota guitarra piano tambor libro cuaderno lapicero
-  tiquete_aereo pasaje vuelo hotel hospedaje boleta taxi prestamo_de_dinero plata_prestada corte_de_pelo masaje manicure
-  marihuana droga cocaina arma pistola municion`);
+/** De la más larga a la más corta: «casa de campo» antes que «casa». */
+const LIST = [...new Set(Object.values(CATEGORIES).join(' ').split(/\s+/).map(plain).filter(Boolean))].sort((a, b) => b.length - a.length);
+const THINGS = LIST.map((w) => w.replace(/_/g, '\\s+')).join('|');
 const THING = `(?:${THINGS})(?:e?s)?`;
 const LEAD = '(?:y\\s+|o\\s+|tambien\\s+|ademas\\s+)*(?:un|una|unos|unas|el|la|los|las|algun|alguna|dos|tres|cuatro|algo\\s+de|un\\s+par\\s+de|una\\s+docena\\s+de|un\\s+kilo\\s+de|una\\s+libra\\s+de|una\\s+botella\\s+de|un\\s+vaso\\s+de|buen|buena|rica|rico|mas)?\\s*(?:buen|buena|rica|rico|gran|nueva|nuevo)?\\s*';
-const VERB = '(?:quiero|quisiera|queria|busco|buscando|necesito|venden|vendes|vende|tienen|tienes|tiene|hay|dame|deme|regalame|me\\s+(?:das|da|dan|vendes|venden|vende|traes|traen|mandas|mandan)|manejan|manejas|comprar|comprarme|pedir|pido|conseguir|cotizar|cuanto\\s+(?:vale|valen|cuesta|cuestan|sale|salen)|precio\\s+de|antojo\\s+de|comer|comerme|tomarme)\\s+';
+// «Estoy buscando adoptar un perro», «me ayudas a conseguir…»: entre lo que quiere y la cosa puede ir otra acción.
+// Estudiar medicina, vender ropa o grabar a su perro es para qué lo quiere, no lo que pide.
+const DOING = '(?:(?:a\\s+|para\\s+)?(?!(?:estudi|trabaj|grab|jug|ver\\b|us|vend|le|llev|guard|tom|mont|administr|manej|public|promocion|mostr)[a-z]*\\s)[a-z]{2,}(?:ar|er|ir)(?:me|lo|la|te)?\\s+)?(?:a\\s+(?=un|una|mi\\b))?';
+const VERB = `(?:quiero|quisiera|queria|querria|busco|buscando|necesito|necesitamos|requiero|deseo|venden|vendes|vende|vendan|tienen|tienes|tiene|tendras|tendran|hay|dame|deme|denme|regalame|me\\s+(?:das|da|dan|vendes|venden|vende|traes|traen|mandas|mandan|regalas|regalan|consigues|consiguen|ayudas?|ayudan|recomiendas?|recomiendan|prestas|prestan)|recomiendame|recomiendenme|manejan|manejas|ofrecen|ofreces|alquilan|alquilas|arriendan|arriendas|compran|compro|comprar|comprarme|adoptar|adopto|alquilar|arrendar|arriendo|contratar|adquirir|encontrar|encuentro|consigo|conseguir|conocer|vendo(?=\\s+(?:un|una)\\b)|pedir|pido|cotizar|cotizame|cuanto\\s+(?:vale|valen|cuesta|cuestan|sale|salen|cobran\\s+por)|precio\\s+(?:de|del)|antojo\\s+de|ganas\\s+de|hambre\\s+de|comer|comerme|tomarme|interesad[oa]\\s+en|me\\s+interesa|sabes?\\s+de|saben\\s+de|conoces?|prestame|prestan|donde\\s+(?:venden|hay|queda\\s+un|consigo|encuentro|compro))\\s+${DOING}`;
 const WANTED = new RegExp(`\\b${VERB}${LEAD}(${THING})(?![a-z0-9])`);
 /** «Una moto» es una motocicleta; «un moto g» es un celular. */
 const BIKE = new RegExp(`\\b(?:${VERB}(?:una|la|unas|las)\\s+motos?|motos?\\s+(?:usada|electrica|de\\s+segunda|de\\s+alto\\s+cilindraje)|motocicletas?)\\b(?!\\s*(?:g|e|x|z|edge|razr|one|\\d))`);
@@ -31,10 +25,13 @@ const FIRST = new RegExp(`^\\W*${LEAD}(${THING})\\s*(?:,|\\by\\b)`);
 /** Le preguntamos por su negocio o por el uso: «ropa» ahí es una respuesta, no un pedido. */
 const ABOUT_HIM = /\b(?:vendes|negocio|dedicas|trabajas|usar|usas|fotos|grabas|regalo|para quien)\b/;
 /** Tecnología, aunque no esté en el inventario ni en la lista de tipos de producto. */
-const TECH = /\b(?:gamer|gaming|inteligentes?|smart|electric[oa]s?|electronic[oa]s?|digital(?:es)?|bluetooth|inalambric[oa]s?|usb|wifi|led|rgb|control remoto|robot|app|aplicacion|software|programa|licencia|internet|camaras?|televisor(?:es)?|tv|tele|monitor(?:es)?|pantallas?|teclados?|mouse|impresoras?|tinta|toner|dron(?:es)?|drones|servidor(?:es)?|routers?|modem|disco|ssd|memoria|sim|esim|chip|baterias?|power ?bank|proyector(?:es)?|microfonos?|audio|videojuegos?|juegos?|computo|tecnologia|repar\w*|arregl\w*|soporte|gafas|lentes|3d)\b/;
+const TECH = /\b(?:gamer|gaming|inteligentes?|smart|electric[oa]s?|electronic[oa]s?|digital(?:es)?|bluetooth|inalambric[oa]s?|usb|wifi|led|rgb|control remoto|robot|app|aplicacion|software|programa|licencia|internet|camaras?|televisor(?:es)?|tv|tele|monitor(?:es)?|pantallas?|teclados?|mouse|impresoras?|tinta|toner|dron(?:es)?|drones?|servidor(?:es)?|routers?|modem|disco|ssd|memoria|sim|esim|chip|baterias?|power ?bank|proyector(?:es)?|microfonos?|audio|videojuegos?|juegos?|computo|tecnologia|repar\w*|arregl\w*|soporte|gafas|lentes|3d)\b/;
 
 // ---------- Errores de escritura: «coprar una hamburgesa» ----------
-const PLAIN_THINGS = THINGS.split('|').filter((w) => /^[a-z]{6,}$/.test(w));
+const KNOWN = new Set([...LIST, ...LIST.flatMap((w) => w.split('_'))]);
+const PLAIN_THINGS = LIST.filter((w) => /^[a-z]{6,}$/.test(w));
+/** Palabras de la tienda: si lo mal escrito se parece tanto a una de estas, es de la tienda («selular», «parlate»). */
+const STORE = 'celular telefono tableta portatil computador computadora audifono audifonos cargador teclado monitor pantalla consola camara televisor impresora parlante bateria memoria estuche protector adaptador microfono control samsung motorola xiaomi huawei iphone macbook lenovo playstation nintendo proyector servidor antena router licencia garantia credito factura descuento precio modelo equipo accesorio repuesto reparacion vidrio holder soporte cables mouse tablet laptop color colores bocina diadema pencil manos libres'.split(' ');
 const ACTIONS = ['comprar', 'quiero', 'quisiera', 'necesito', 'buscando', 'venden', 'tienen', 'tienes'];
 /** Palabras correctas que se parecen a una de las de arriba: no se tocan. */
 const REAL = new Set('compra compras correo correos carrera quieres quiere necesita necesitas vende vendes tiene camaras camara camioneros pantalla pantallas cargar cargas consola manual medida medidas bodegas fiestas maletin mascara postal postales parte partes portatil celular celulares'.split(' '));
@@ -47,12 +44,16 @@ function distance(a: string, b: string, max: number) {
 }
 const spell = (line: string) => line.replace(/\bkiero\b/g, 'quiero').replace(/[a-z]{5,}/g, (w) => {
   if (REAL.has(w) || TECH.test(w) || kindsAsked(w).length) return w;
-  const one = w.replace(/s$/, ''), words_ = [...ACTIONS, ...PLAIN_THINGS];
-  if (words_.some((x) => x === w || x === one || `${x}es` === w)) return w;
-  return words_.find((x) => distance(one, x, x.length >= 9 ? 2 : 1) <= (x.length >= 9 ? 2 : 1)) ?? w;
+  const one = w.replace(/s$/, '');
+  if (KNOWN.has(w) || KNOWN.has(one) || KNOWN.has(w.replace(/es$/, '')) || ACTIONS.includes(w)) return w;
+  // «Perritos», «gatica», «casita».
+  const small = /^([a-z]{3,})(?:it|ic|cit)([oa])$/.exec(one); if (small) for (const end of [small[2]!, '', 'e']) if (KNOWN.has(small[1]! + end)) return small[1]! + end;
+  let best = '', near = 3;
+  for (const x of [...ACTIONS, ...PLAIN_THINGS]) { const max = x.length >= 9 ? 2 : 1, d = distance(one, x, max); if (d <= max && d < near) { near = d; best = x; } }
+  return best && !STORE.some((x) => distance(one, x, near) <= near) ? best : w;
 });
 /** Temas que no son de la tienda ni de comprar nada: un chiste, una tarea, el partido de anoche. */
-const TOPIC = /\b(?:cuenta(?:me)?|dime|hazme|escribe(?:me)?|inventa(?:te)?)\s+(?:un|una|otro|otra)\s+(?:chiste|poema|cuento|cancion|adivinanza|historia|carta)\b|\breceta\s+(?:de|para)\b|\bhoroscopo\b|\bquien\s+(?:gano|juega|es el presidente)\b|\bcapital\s+de\b|\b(?:haz|hazme|ayudame con|resuelve(?:me)?)\s+(?:la|mi|una|esta)\s+tarea\b|\bque\s+(?:clima|tiempo)\s+hace\b|\bnumeros?\s+de\s+la\s+loteria\b|\b(?:tienes|tienen)\s+novi[oa]\b/;
+const TOPIC = new RegExp(`\\b(?:${TOPICS.join('|')})\\b`);
 
 const isTech = (t: string) => TECH.test(t) || kindsAsked(t).length > 0 || modelsIn(t).length > 0;
 interface Found { /** Lo que pidió, en sus palabras. */ thing: string; /** No pide un producto: es un tema ajeno. */ topic?: boolean; /** También pidió algo de tecnología en el mismo mensaje. */ mixed: boolean }
@@ -62,7 +63,7 @@ export function foreignIn(fresh: string, ours = ''): Found | null {
   for (const line of lines) {
     const topic = TOPIC.exec(line);
     if (topic) return { thing: topic[0], topic: true, mixed: isTech(lines.join('\n').replace(topic[0], ' ')) };
-    const m = WANTED.exec(line) ?? (ABOUT_HIM.test(plain(ours)) ? null : BARE.exec(line)), bike = m ? null : BIKE.exec(line);
+    const m = WANTED.exec(line) ?? ((ABOUT_HIM.test(plain(ours)) || (/\bpara que\b/.test(plain(ours)) && !/\bbusca(?:s|ndo)\b/.test(plain(ours)))) ? null : BARE.exec(line)), bike = m ? null : BIKE.exec(line);
     const first = m ?? bike ? null : FIRST.exec(line);
     const hit = m ?? bike ?? first; if (!hit) continue;
     const thing = ((m ?? first)?.[1] ?? 'moto').trim();
@@ -74,6 +75,18 @@ export function foreignIn(fresh: string, ours = ''): Found | null {
     return { thing, mixed };
   }
   return null;
+}
+/** Palabras de la tienda, de comprar o de conversar con ella: si aparece alguna, el mensaje puede ser de aquí. */
+const OURS = /\b(?:equipos?|productos?|precios?|cotiz\w*|compr[ae]\w*|pedidos?|envi\w*|domicilios?|garantias?|facturas?|tienda|local|sede|direccion|ubica\w*|horarios?|abren|abierto|cierran|atienden|asesor\w*|pag(?:o|ar|ue|os)|transfer\w*|nequi|daviplata|addi|cuotas?|credito|financ\w*|descuentos?|rebaja|promocion\w*|color(?:es)?|modelos?|referencias?|es[eo]s?|esa|esas|est[eao]s?|aquel|primer\w*|segund\w*|pulgadas?|azul|negr[oa]|blanc[oa]|verde|rosad[oa]|gris|dorad[oa]|morad[oa]|roj[oa]|servicio tecnico|tecnic\w*|alexa|drones?|drone|gigas?|gb|capacidad|nuev[oa]s?|usad[oa]s?|segunda|original(?:es)?|sellad[oa]s?|disponib\w*|stock|catalogo|inventario|accesorios?|repuestos?|cambio|parte de pago|vacantes?|trabaj\w*|empleo|hoja de vida|proveedor\w*|mayor(?:ista)?|distribu\w*|alianza|persona|humano|ayuda|informacion|info|gracias|hola|buen[oa]s?|fotos?|videos?|jugar|estudi\w*|universidad|oficina|negocio|empresa|diario|regalo|excel|word|office|redes|netflix|cuanto|cual|opciones?|interesa|economic\w*|barat\w*|car[oa]s?|presupuesto|millon\w*|mil)\b/;
+const ASKS = new RegExp(`\\b${VERB}`);
+/**
+ * No se reconoce como tecnología ni como tema de la tienda, y tampoco está en la lista de lo ajeno. No se niega ni se
+ * anota como pedido: se le aclara qué es ALVAGARA y se le pregunta. `before`: lo que escribió antes el cliente.
+ */
+export function unsure(fresh: string, before: string[] = []): boolean {
+  const own = (s: string) => { const t = plain(s).split('\n').map(spell).join('\n'); return isTech(t) || OURS.test(t) || brandsAsked(t).length > 0 || t.split(/[^a-z]+/).some((x) => x.length >= 5 && STORE.some((w) => distance(x, w, 1) <= 1)); };
+  if (!/[a-z]{3,}/.test(plain(fresh)) || own(fresh)) return false;
+  return ASKS.test(`${plain(fresh)} `) || (plain(fresh).split(/\s+/).length >= 3 && !before.some(own));
 }
 /** Lo que la IA dice que es ajeno solo vale si el cliente lo escribió y no suena a tecnología. */
 export function acceptForeign(thing: string, fresh: string): boolean {

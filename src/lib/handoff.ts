@@ -199,9 +199,11 @@ export function acceptPick(key: CaseKey | null, p: Pick): CaseKey | null {
 // Lo que escribe el código cuando ningún texto de la IA pasó los controles: no afirma nada y mantiene viva la venta.
 export const KEEP_GOING = 'Cuéntame un poco más para recomendarte bien:';
 /** Cuando no se sabe ni de qué producto habla: no se le pregunta por un presupuesto que no viene al caso. */
+/** No se entiende si lo que pide es de la tienda. */
+export const UNSURE = 'Quiero entenderte bien. ALVAGARA es una empresa de tecnología: aquí te puedo ayudar con celulares, tablets, computadores, consolas y accesorios. Si es sobre otra cosa, disculpa, no nos enfocamos en eso. ¿Estás buscando alguno de estos equipos?';
 export const UNCLEAR = 'Quiero ayudarte bien. ¿Me cuentas con un poco más de detalle qué necesitas?';
 /** El último mensaje del negocio ya fue uno de estos: si vuelve a pasar, ahí sí hace falta una persona. */
-export const wasFallback = (lastOut: string) => lastOut.startsWith(KEEP_GOING) || lastOut.includes(UNCLEAR) || lastOut.includes('Déjame confirmarlo bien para no darte un dato equivocado');
+export const wasFallback = (lastOut: string) => lastOut.startsWith(KEEP_GOING) || lastOut.includes(UNCLEAR) || lastOut.includes(UNSURE) || lastOut.includes('Déjame confirmarlo bien para no darte un dato equivocado');
 /** Una respuesta segura: los productos que sí hay (sin precio ni características) o la pregunta de qué necesita. */
 export function keepGoing(names: string[], knowsNeed: boolean, brand?: string) {
   if (names.length === 1) return `${KEEP_GOING} tengo el ${names[0]}. ¿Quieres que te cuente de él, o qué es lo que más te importa en el equipo?`;

@@ -14,7 +14,7 @@ import { CASES, signalOf } from './handoff';
 import { catalog, type Product } from './inventory';
 import { productsForAi } from './inventory.server';
 import { acceptForeign } from './foreign';
-import { alienMessage, careMessage, courtesy, dealMessage, hoursText, lastClose, MAX_NIGHT, moreAbout, nextOpen, nightCompose, nightMessage, nightProblem, notOurs, onlyHello, opening, thingOf, wantsDeal, type Night } from './night';
+import { alienMessage, careMessage, courtesy, dealMessage, hoursText, lastClose, MAX_NIGHT, moreAbout, nextOpen, nightCompose, nightMessage, nightProblem, notOurs, onlyHello, opening, thingOf, unsureMessage, wantsDeal, type Night } from './night';
 import { guideText } from './playbook';
 import { faq, polish, wishOf } from './wishes';
 import type { Session } from './ai.server';
@@ -108,7 +108,7 @@ export async function nightReply(keys: Keys, n: Night, turns: Turn[], store: Sto
   if (n.sent && courtesy(n.fresh, /\?\s*$/.test(lastOut))) return { ...out(`¡Con gusto! Quedamos pendientes ${n.when}.`.replace('m..', 'm.')), need: '' };
   const more = moreAbout(n, thing, lastOut); if (more) return out(more);
   if (wantsDeal(n, wish, lastOut)) return out(dealMessage(n, thing, sent));
-  const ready = () => nightCompose(wish, n, store.business, sent, lastOut) || nightMessage(n);
+  const ready = () => nightCompose(wish, n, store.business, sent, lastOut) || unsureMessage(n, theirs.slice(0, -n.fresh.split('\n').length), sent) || nightMessage(n);
   if (!keys.groq && !keys.nvidia) why = 'porque falta la clave propia del modo noche';
   if (faq(n.fresh, store.business) || (!keys.groq && !keys.nvidia)) return out(ready());
   try {

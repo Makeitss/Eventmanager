@@ -3,8 +3,8 @@
 import type { Config } from './analysis/rules';
 import { figures, inventedNumbers, unsupported } from './ai';
 import { ASKS_ADVICE, compose, faq, ignores, LEAKS, LOST, ONLY_HELLO, PRICE_ASK, repeats, toneOf, unknownModels, YES, type Wish } from './wishes';
-import { signalOf } from './handoff';
-import { foreignIn, foreignReply } from './foreign';
+import { signalOf, UNSURE } from './handoff';
+import { foreignIn, foreignReply, unsure } from './foreign';
 import { DENIES, withoutBattery, type Product } from './inventory';
 
 /** Respuestas por cliente en cada cierre. Después calla hasta que abra la tienda. */
@@ -72,6 +72,8 @@ function plainMessage(n: Night): string {
 const helloOf = (n: Night) => (n.known ? '' : `Hola${n.name ? `, ${n.name}` : ''}, ${n.greet}. Te comunicas con ALVAGARA. `);
 /** Pidió algo que no es de la tienda. No queda anotado. `talking`: ya hablaban de un equipo. */
 export const alienMessage = (n: Night, sent: string[], talking = false) => tidy(`${helloOf(n)}${foreignReply({ name: '', greet: null, talking, sent, topic: !!foreignIn(n.fresh)?.topic })}${n.sent ? '' : ` Ahora estamos fuera de horario laboral y abrimos ${n.when}, pero te puedo ir asesorando.`}`);
+/** No se sabe si lo que pide es de la tienda: se aclara, sin decirle que quedó anotado. */
+export const unsureMessage = (n: Night, before: string[], sent: string[]) => (unsure(n.fresh, before) ? `${opening(n)}${sent.some((x) => x.includes(UNSURE)) ? 'Disculpa, no te entendí bien, y por aquí solo te puedo ayudar con tecnología. ¿Qué equipo o accesorio necesitas?' : UNSURE}` : '');
 /** En la primera respuesta del cierre, antes de asesorar: que sepa que está cerrado y cuándo abren. */
 export const opening = (n: Night) => `${helloOf(n)}${n.sent ? '' : `Ahora estamos fuera de horario laboral y abrimos ${n.when}, pero te puedo ir asesorando. `}`;
 

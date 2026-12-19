@@ -157,6 +157,10 @@ describe('conversa de noche', () => {
     const r = await talk(['hola, buenas noches, me gustaria coprar una hamburgesa triple carne', 'si tienes hamburgesas?']);
     expect(r[0]!.reply).toMatch(/^Hola, buenas noches\. Te comunicas con ALVAGARA\. Disculpa, creo que hay una confusión\. ALVAGARA es una empresa de tecnología/); expect(r[1]!.reply).not.toBe(r[0]!.reply); for (const x of r) { expect(x.reply).not.toMatch(/anotad|recibimos tu solicitud/); expect(x.need).toBe(''); expect(x.alien).toBe(true); }
   });
+  it('adoptar un perro no se anota, y lo que no se entiende se aclara', async () => {
+    const r = await talk(['eestoy buscando adoptar un perro', 'busco un zafrel']);
+    expect(r[0]!.reply).toMatch(/no nos enfocamos en ese tipo de productos/); expect(r[1]!.reply).toMatch(/ALVAGARA es una empresa de tecnología: aquí te puedo ayudar/); for (const x of r) expect(x.reply).not.toMatch(/queda anotad/);
+  });
   it('un reclamo o pedir un asesor queda anotado para una persona', async () => { const [r] = await talk(['no me prende el celular que compré']); expect(r!.reply).toMatch(/una persona del equipo te atienda mañana/); expect(r!.need).toMatch(/^Falla del equipo/); });
   it('si la IA da un precio, sale lo que arma el código', async () => { reply('El MSI Portátil Cyborg está en $4.000.000, ¿lo quieres?'); const r = await talk(['hola', 'un portátil para autocad'], { groq: 'gsk_x' }); expect(r[1]!.byAi).toBe(false); expect(r[1]!.reply).not.toContain('$'); });
 });
