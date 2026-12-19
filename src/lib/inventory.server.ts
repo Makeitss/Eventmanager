@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { figures, type Provider } from './ai';
 import { AiError, ask } from './ai-providers.server';
 import { actor, loadKeys, trainer, type Session } from './ai.server';
-import { availability, guessMapping, isCost, MAX_PRODUCTS, money, product, productKey, ROLES, tidy, tokens, type Mapping, type Organized, type Product, type ProductData, type Role } from './inventory';
+import { availability, forCustomer, guessMapping, isCost, MAX_PRODUCTS, money, product, productKey, ROLES, tidy, tokens, type Mapping, type Organized, type Product, type ProductData, type Role } from './inventory';
 
 type Client = Session['admin'];
 const KIND = 'inventory';
@@ -37,7 +37,7 @@ const FRESH_MS = 30_000;
 export async function productsForAi(db: Client, org: string, now = Date.now()): Promise<Product[]> {
   const hit = recent.get(org);
   if (hit && now - hit.at < FRESH_MS) return hit.items;
-  const items = await listProducts(db, org);
+  const items = forCustomer(await listProducts(db, org));
   recent.set(org, { at: now, items });
   return items;
 }

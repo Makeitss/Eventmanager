@@ -24,6 +24,12 @@ export function chain(first: string): string[] {
   return [start, ...away.slice(0, 1), ...others.filter((m) => providerOf(m) === providerOf(start)).slice(0, 1), ...away.slice(1, 2)];
 }
 
+/** Cuando un cliente está esperando: después del elegido, primero los rápidos; el más grande de NVIDIA queda de último. */
+export function quick(first: string): string[] {
+  const order = [first, 'nvidia/nemotron-3.5-lightning-30b-a3b', 'openai/gpt-oss-20b', 'nvidia/nemotron-3-ultra-550b-a55b'];
+  return [...new Set(order)].filter((m) => m in MODELS);
+}
+
 /** Comprueba una clave con una respuesta mínima: listar modelos no demuestra que la clave sirva para responder. */
 export async function testKey(provider: Provider, key: string) {
   const model = provider === 'groq' ? 'openai/gpt-oss-20b' : 'nvidia/nemotron-3.5-lightning-30b-a3b';
@@ -60,7 +66,7 @@ export async function ask<T>(keys: Keys, first: string, q: Ask<T>): Promise<Answ
     let body: unknown;
     try {
       r = await fetch(`${BASE[provider]}/chat/completions`, {
-        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(Math.min(provider === 'groq' ? 20_000 : 45_000, left - 1_000)),
+        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(Math.min(provider === 'groq' || keys.deadline ? 20_000 : 45_000, left - 1_000)),
         body: JSON.stringify({
           model, temperature: q.temperature ?? 0.4, messages: [{ role: 'system', content: q.system }, { role: 'user', content: q.user }],
           response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: q.schema } },

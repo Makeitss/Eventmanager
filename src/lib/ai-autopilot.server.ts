@@ -17,6 +17,10 @@ import type { Session } from './ai.server';
 type Client = Session['admin'];
 const SETTLE = 5; // Segundos de espera por si el cliente sigue escribiendo.
 const RECENT = 30 * 60; // Los chats viejos no reciben borradores al encender la IA.
+/** Sola, Respi es la única que atiende: un chat que quedó sin respuesta se contesta aunque hayan pasado horas. */
+const RECENT_ALONE = 12 * 3600;
+/** Un chat de Respi con borrador que no salió en este tiempo está atascado: pasa a una persona. */
+const STUCK = 6 * 60_000;
 const LATE = 15 * 60_000; // Un envío que se atrasó tanto ya no sale solo.
 /**
  * El puente espera la respuesta de cada pulso hasta 120 s y después corta: lo que no terminó se pierde y el siguiente pulso
@@ -26,8 +30,9 @@ export const PULSE_BUDGET = 85_000;
 /** Para empezar un borrador hace falta tiempo para la respuesta y su segunda lectura; si no alcanza, sigue en el próximo pulso. */
 const DRAFT_NEEDS = 35_000;
 /** Un chat que falló se deja a un lado un rato para que no frene a los demás de la línea. */
-const COOL_DOWN = 90_000;
+const COOL_DOWN = 45_000;
 const failed = new Map<string, number>();
+const tries = new Map<string, number>();
 export const coolingDown = (key: string, now: number) => { const at = failed.get(key); return at !== undefined && now - at < COOL_DOWN; };
 const MAX_IN_A_ROW = 3; // Después de esto debe entrar una persona: Respi no es un chat automático.
 /** Borrador atrasado que se vuelve a redactar. */
@@ -57,6 +62,8 @@ export async function tick(db: Client, line: IngestLine, now = Date.now()): Prom
   // Primero lo que ya venció: enviar a tiempo es lo más importante.
   if (auto || solo) await sendDue(db, ctx, now);
   const done = general?.enabled === false ? { more: false } : await draftWaiting(db, ctx, auto ? general!.countdown_seconds : null, general?.auto_send_business_hours_only === true, now);
+  // Lo que ya podía salir no espera al próximo pulso.
+  if ((auto || solo) && ctx.deadline - Date.now() > 20_000) await sendDue(db, ctx, Date.now());
   // Una vez por hora, Respi aprende de lo que el equipo hizo bien (ai-learn.server.ts). Solo si sobra tiempo.
   if ((auto || solo) && ctx.deadline - Date.now() > 20_000) await learn(db, line.org_id, now);
   return done;
@@ -96,7 +103,7 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
     const stop = async (reason: string) => { await hold(); if (alone) await handOff(db, chat.data!, ctx.solo!, handing?.para ?? ctx.handoffTo!, handing ?? { borrador: draft.body, motivo: reason, caso: 'sistema' }); };
     if (draft.needs_human || chat.data!.ai_mode === 'off') { await hold(); continue; }
     // Atrasada (por ejemplo, el puente estuvo caído): Respi la vuelve a redactar mientras el chat sea reciente.
-    if (late && alone && !handing && now - Date.parse(chat.data!.last_t ?? draft.scheduled_send_at) < (RECENT - 120) * 1000) {
+    if (late && alone && !handing && now - Date.parse(chat.data!.last_t ?? draft.scheduled_send_at) < (RECENT_ALONE - 120) * 1000) {
       check((await db.from('ai_drafts').update({ status: 'stale', block_reason: REDRAFT, resolved_at: new Date(now).toISOString() }).eq('id', draft.id).eq('status', 'pending')).error);
       continue;
     }
@@ -128,17 +135,27 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
 async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, businessOnly: boolean, now: number) {
   const { line } = ctx;
   const iso = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString();
-  const chats = await db.from('conversations').select('id,org_id,line_id,contact_id,assigned_to,last_t').eq('line_id', line.id).is('hidden_at', null).eq('waiting', true).eq('last_from_me', false).neq('ai_mode', 'off').gte('last_t', iso(RECENT)).lte('last_t', iso(SETTLE)).order('last_t').limit(50);
+  const chats = await db.from('conversations').select('id,org_id,line_id,contact_id,assigned_to,last_t').eq('line_id', line.id).is('hidden_at', null).eq('waiting', true).eq('last_from_me', false).neq('ai_mode', 'off').gte('last_t', iso(ctx.solo && ctx.respiLine ? RECENT_ALONE : RECENT)).lte('last_t', iso(SETTLE)).order('last_t').limit(50);
   check(chats.error);
   const wait = countdown !== null && businessOnly && !inBusinessHours(Math.floor(now / 1000), await loadConfig(db, line.org_id)) ? null : countdown;
   let written = false;
   for (const chat of chats.data ?? []) {
     const { id } = chat;
+    const mine = isAlone(ctx, chat.assigned_to); const waited = now - Date.parse(chat.last_t!);
+    if (!mine && waited > RECENT * 1000) continue;
     const latest = await latestMessage(db, id);
     if (!latest || coolingDown(`${id}:${latest}`, Date.now())) continue;
-    const seen = await db.from('ai_drafts').select('id').eq('conversation_id', id).eq('trigger_message_id', latest).or(`block_reason.is.null,block_reason.neq."${REDRAFT}"`).limit(1);
+    const seen = await db.from('ai_drafts').select('id,status,needs_human,block_reason,scheduled_send_at').eq('conversation_id', id).eq('trigger_message_id', latest).or(`block_reason.is.null,block_reason.neq."${REDRAFT}"`).limit(10);
     check(seen.error);
-    if (seen.data?.length) continue;
+    if (seen.data?.length) {
+      // Tiene borrador y aun así el cliente sigue esperando: si nada va a salir, no puede quedarse sin nadie.
+      const alive = seen.data.some((d) => d.status === 'editing' || d.status === 'discarded' || (d.status === 'pending' && d.scheduled_send_at !== null && Date.parse(d.scheduled_send_at) < Date.parse(NEVER) - 86_400_000) || d.block_reason?.startsWith('Este cliente pidió'));
+      if (mine && waited > STUCK && !alive && !coolingDown(`${id}:${latest}`, Date.now())) {
+        try { await handOff(db, chat, ctx.solo!, ctx.handoffTo!, { motivo: 'La respuesta de Respi no salió y el cliente sigue esperando.', borrador: '', caso: 'sistema' }); }
+        catch (e) { failed.set(`${id}:${latest}`, Date.now()); console.error(`[ia] No se pudo pasar el chat: ${e instanceof Error ? e.message : 'error'}`); }
+      }
+      continue;
+    }
     if (written) return { more: true }; // Uno por pulso: el puente pide el siguiente enseguida.
     // Sin tiempo para un borrador completo: el puente pide otro pulso enseguida y se hace ahí, sin cortarse a medias.
     if (ctx.deadline - Date.now() < DRAFT_NEEDS) return { more: true };
@@ -151,13 +168,13 @@ async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, busi
         if (d && d.needsHuman && !d.doNotContact) await planHandOff(db, chat, ctx.solo, ctx.handoffTo, d.id, d.reason || 'Hace falta una persona.', at, d.caseKey ?? 'sistema');
       } else await draftFor(db, id, { userId: null, instruction: '', countdown: wait, deadline: ctx.deadline - 5_000 });
       written = true;
-      failed.delete(`${id}:${latest}`);
+      failed.delete(`${id}:${latest}`); tries.delete(`${id}:${latest}`);
     } catch (error) {
       // Cualquier falla queda en este chat: se deja a un lado un rato y se sigue con los demás de la línea.
-      failed.set(`${id}:${latest}`, Date.now());
+      failed.set(`${id}:${latest}`, Date.now()); const times = (tries.get(`${id}:${latest}`) ?? 0) + 1; tries.set(`${id}:${latest}`, times);
       console.error(`[ia] Sin borrador automático: ${error instanceof Error ? error.message : 'error'}`);
       // Sola, si sigue sin poder responder y el cliente ya esperó demasiado, el chat pasa a una persona.
-      if (isAlone(ctx, chat.assigned_to) && now - Date.parse(chat.last_t!) > LATE) {
+      if (isAlone(ctx, chat.assigned_to) && waited > LATE && (times > 1 || waited < RECENT * 1000)) {
         try { await handOff(db, chat, ctx.solo, ctx.handoffTo, { motivo: 'Respi no pudo responder a tiempo.', borrador: '', caso: 'sistema' }); }
         catch (e) { console.error(`[ia] No se pudo pasar el chat: ${e instanceof Error ? e.message : 'error'}`); }
       }

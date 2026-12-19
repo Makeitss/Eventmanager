@@ -30,7 +30,7 @@ describe('Respi ve lo que hay aunque el cliente no diga el nombre', () => {
   it('reconoce el tipo de cada producto', () => {
     expect(kindOf(item('Galaxy A55', 1))).toBe('Celulares');
     expect(kindOf(item('PS5 Slim', 1))).toBe('Consolas');
-    expect(kindOf(item('Cargador 20W', 1, true, 'Accesorios'))).toBe(null);
+    expect(kindOf(item('Cargador 20W', 1, true, 'Accesorios'))).toBe('Accesorios');
   });
 });
 

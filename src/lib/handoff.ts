@@ -95,11 +95,11 @@ export function waitMessage(key: CaseKey, normal: string, open: boolean): string
   return c.wait === 'normal' ? normal.trim() || null : WAIT_TEXT[c.wait];
 }
 
-/** La lista de casos, tal como la lee la IA para decidir. Los inmediatos van cortos: el código ya reconoce casi todos solo. */
+/** La lista de casos, tal como la lee la IA para decidir. Va corta: el código ya reconoce casi todos solo (SIGNALS) y cada letra gasta el cupo por minuto de la IA. */
 export function casesForPrompt() {
   const keys = (m: Moment) => CASE_KEYS.filter((k) => CASES[k].moment === m && k !== 'sistema');
   const long = (m: Moment) => keys(m).map((k) => { const c = CASES[k] as Case; return `- "${k}": ${c.label.toLowerCase()} (${c.signal})${c.ask ? `. Antes pregúntale ${c.ask}; pásalo cuando responda o si ya lo dijo` : ''}`; }).join('\n');
-  return `DE INMEDIATO: ${keys('inmediato').map((k) => `"${k}" (${CASES[k].label.toLowerCase()})`).join(', ')}.\n\nAL CONFIRMAR EL CASO (primero una o dos preguntas):\n${long('confirmar')}\n\nCUANDO NO PUEDES SEGUIR:\n${long('no_puede')}`;
+  return `DE INMEDIATO: ${keys('inmediato').map((k) => k).join(', ')}.\n\nAL CONFIRMAR EL CASO (primero una o dos preguntas):\n${long('confirmar')}\n\nCUANDO NO PUEDES SEGUIR: ${keys('no_puede').map((k) => `"${k}" (${CASES[k].label.toLowerCase()})`).join(', ')}.`;
 }
 
 // ---------- Señales que el código reconoce solo ----------

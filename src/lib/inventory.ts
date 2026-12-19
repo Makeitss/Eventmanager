@@ -134,7 +134,7 @@ export function parseCsv(text: string): string[][] {
 }
 
 // ---------- Detección ----------
-const VARIANTS = new Set(['pro', 'max', 'plus', 'ultra', 'mini', 'air', 'fe', 'lite', 'se']);
+export const VARIANTS = new Set(['pro', 'max', 'plus', 'ultra', 'mini', 'air', 'fe', 'lite', 'se']);
 const COMMON = new Set('para con sin por del los las una uno que tiene tienen hay nuevo nueva nuevos usado usada usados sellado negro negra blanco blanca azul verde rojo rosa gris color titanio dorado natural original garantia meses gb tb ram bateria caja libre equipo producto precio precios valor quiero busco hola dia dias mas muy como cuanto otro otra ese esa este esta disponible disponibles detalle estado memoria capacidad'.split(' '));
 export function tokens(s: string): string[] {
   const t = plain(s).replace(/\b(ifon|ifone|aifon|iphon|ihpone|iphome|aifone)\b/g, 'iphone').replace(/\bpromax\b/g, 'pro max').replace(/(\d)\s*(?:gb|gigas?)\b/g, '$1 ').replace(/(\d{2,})\s*g\b/g, '$1 ').replace(/(\d)\s*(?:tb|teras?)\b/g, '$1tb ')
@@ -185,13 +185,14 @@ export const KINDS: { label: string; asks: RegExp; names: string[] }[] = [
   { label: 'Celulares', asks: /\b(?:celular|celulares|cel|telefono|telefonos|smartphone|smartphones|movil|moviles|iphone|android|samsung|galaxy|xiaomi|redmi|motorola|moto|honor|oppo|realme|tecno|infinix|huawei|pixel)\b/, names: ['iphone', 'samsung', 'galaxy', 'xiaomi', 'redmi', 'poco', 'motorola', 'moto', 'honor', 'oppo', 'realme', 'tecno', 'infinix', 'huawei', 'pixel', 'vivo', 'zte', 'nokia', 'oneplus', 'nothing', 'celular', 'telefono', 'smartphone'] },
   { label: 'Consolas', asks: /\b(?:consola|consolas|videojuegos?|play|nintendo|switch|xbox|playstation)\b/, names: ['nintendo', 'switch', 'playstation', 'ps5', 'ps4', 'xbox', 'consola', 'steam'] },
   { label: 'Computadores', asks: /\b(?:portatil|portatiles|computador|computadores|laptop|pc|macbook)\b/, names: ['macbook', 'laptop', 'portatil', 'lenovo', 'asus', 'acer', 'dell', 'hp', 'computador', 'imac'] },
-  { label: 'Tablets', asks: /\b(?:tablet|tablets|tableta|ipad)\b/, names: ['ipad', 'tablet', 'tableta', 'tab'] },
+  { label: 'Tablets', asks: /\b(?:tablet|tablets|tableta|ipad)\b/, names: ['ipad', 'tablet', 'tableta', 'tab', 'pad'] },
   { label: 'Relojes', asks: /\b(?:reloj|relojes|smartwatch|watch)\b/, names: ['watch', 'reloj', 'smartwatch', 'band'] },
-  { label: 'Audio', asks: /\b(?:audifonos?|auriculares|airpods|parlantes?|buds)\b/, names: ['airpods', 'buds', 'audifono', 'headphones', 'parlante', 'jbl', 'beats'] },
+  { label: 'Accesorios', asks: /\b(?:accesorios?|cargador(?:es)?|cables?|cubo|control(?:es)?|pencil|estuches?|fundas?|forros?)\b/, names: ['control', 'juego', 'cable', 'cubo', 'pencil', 'cargador', 'estuche', 'funda', 'forro'] },
+  { label: 'Audio', asks: /\b(?:audifonos?|auriculares|airpods|parlantes?|buds)\b/, names: ['airpods', 'airpod', 'buds', 'audifono', 'headphones', 'parlante', 'jbl', 'beats'] },
 ];
 /** Marcas: si el cliente pide una, Respi no le ofrece otras. */
 export const BRANDS: [string, string[]][] = [
-  ['Samsung', ['samsung', 'galaxy']], ['Apple', ['apple', 'iphone', 'ipad', 'macbook', 'airpods']], ['Xiaomi', ['xiaomi', 'redmi', 'poco']],
+  ['Samsung', ['samsung', 'galaxy']], ['Apple', ['apple', 'iphone', 'ipad', 'macbook', 'airpods', 'airpod']], ['Xiaomi', ['xiaomi', 'redmi', 'poco']],
   ['Motorola', ['motorola', 'moto']], ['Honor', ['honor']], ['Oppo', ['oppo']], ['Realme', ['realme']], ['Tecno', ['tecno']], ['Infinix', ['infinix']],
   ['Huawei', ['huawei']], ['Google', ['pixel']], ['Vivo', ['vivo']], ['ZTE', ['zte']], ['Nokia', ['nokia']], ['OnePlus', ['oneplus']],
   ['Sony', ['sony', 'playstation', 'ps5', 'ps4']], ['Nintendo', ['nintendo', 'switch']], ['Microsoft', ['xbox']],
@@ -209,13 +210,19 @@ export function displayName(name: string) {
   return clean.split(' ').map((w) => (!shouting || /\d/.test(w) || w.length <= 2 && /^[A-Z]+$/.test(w) && !/^(?:DE|EL|LA|Y|EN)$/.test(w) ? w : w[0]! + w.slice(1).toLowerCase())).join(' ')
     .replace(/\b(Azul|Negro|Negra|Blanco|Blanca|Rojo|Roja|Verde|Gris|Rosado|Rosa|Morado|Dorado|Plateado|Lila|Amarillo|Natural)\b/g, (c) => c.toLowerCase());
 }
+/** Del más específico al más general: «Samsung Buds» son audífonos, no un celular. «Tab con estuche» es una tableta. */
+const SPECIFIC = ['Audio', 'Relojes', 'Tablets', 'Accesorios', 'Consolas', 'Computadores', 'Celulares'].map((l) => KINDS.find((k) => k.label === l)!);
 /** El tipo de un producto, por su categoría o su nombre. */
 export function kindOf(p: ProductData) {
-  const own = new Set(tokens(`${p.name} ${p.category}`));
-  return KINDS.find((k) => tokens(k.label).some((w) => own.has(w)) || k.names.some((w) => own.has(w)))?.label ?? null;
+  const category = new Set(tokens(p.category)), name = new Set(tokens(p.name));
+  return (KINDS.find((k) => tokens(k.label).some((w) => category.has(w))) ?? SPECIFIC.find((k) => k.names.some((w) => name.has(w))) ?? SPECIFIC.find((k) => k.names.some((w) => category.has(w))))?.label ?? null;
 }
-/** Los tipos de producto que nombra el cliente. */
-export const kindsAsked = (text: string) => KINDS.filter((k) => k.asks.test(plain(text))).map((k) => k.label);
+const PHONE = /\b(?:celular|celulares|cel|telefono|telefonos|smartphone|smartphones|movil|moviles|iphone)\b/;
+/** Los tipos de producto que nombra el cliente. «Un reloj Samsung» no es un celular, aunque diga Samsung. */
+export const kindsAsked = (text: string) => {
+  const t = plain(text); const all = KINDS.filter((k) => k.asks.test(t)).map((k) => k.label);
+  return all.length > 1 && !PHONE.test(t) ? all.filter((k) => k !== 'Celulares') : all;
+};
 const shortName = (name: string) => displayName(name.replace(/\b\d{2,4}\s*(?:gb|tb|g)\b/gi, '')).replace(/\s{2,}/g, ' ').trim();
 /**
  * Lo que sí hay, agrupado por tipo y sin repetir capacidades: así Respi sabe qué ofrecer aunque el cliente no diga el nombre.
@@ -255,8 +262,53 @@ export function ofKind(items: Product[], text: string, limit = 6): Product[] {
   return all.length <= limit ? all : Array.from({ length: limit }, (_, i) => all[Math.round((i * (all.length - 1)) / (limit - 1))]!);
 }
 
+// ---------- El inventario, como lo entiende un cliente ----------
+const WORDS: Record<string, string> = { IPHONE: 'iPhone', IPAD: 'iPad', MACBOOK: 'MacBook', AIRPODS: 'AirPods', ESIM: 'eSIM', WIFI: 'WiFi', DE: 'de', CON: 'con', Y: 'y', TECLADO: 'teclado', LAPIZ: 'lápiz', COVER: 'estuche', ESTUCHE: 'estuche', PORTATIL: 'Portátil', PULGADAS: 'pulgadas', WINDOWS: 'Windows' };
+const KEEP = /^(?:SIM|LTE|RTX|FHD|DDR|GTA|MSI|TCL|RAM|USB|SE|FE|HP|GB|TB|\+)$/;
+const COLOR_ES: Record<string, string> = { GREY: 'gris', GRAY: 'gris', SILVER: 'plateado', PURPURA: 'púrpura', BLACK: 'negro', WHITE: 'blanco', GRAPHITO: 'grafito', GRAPHITE: 'grafito', STARLIGTH: 'starlight', DESERT: 'desierto' };
+const nice = (name: string) => name.replace(/(\d)MM\b/gi, '$1 mm').split(/\s+/).map((x) => { const end = /[,.;:]$/.exec(x)?.[0] ?? ''; const w = end ? x.slice(0, -1) : x; const u = w.toUpperCase(); return (/^i\d$/i.test(w) || w === 'mm' ? w.toLowerCase() : WORDS[u] ?? (KEEP.test(u) || /\d/.test(w) ? u : w ? w[0]!.toUpperCase() + w.slice(1).toLowerCase() : w)) + end; }).join(' ');
+const USED = 'Equipo usado, no es nuevo sellado';
+/** Tiene uso: en la lista, los equipos usados traen el estado de la batería. */
+export const isUsed = (p: ProductData) => p.details.includes(USED) || /\bbat(?:er[ií]a)?\.?\s*:?\s*\d{2,3}\s*%/i.test(`${p.name} ${p.details}`);
+/**
+ * «C'APPLE-IPHONE 14 PRO MAX DE 256 ESIM (NEGRO - BAT 85%)» → «iPhone 14 Pro Max de 256GB eSIM», con colores y batería en los detalles.
+ * Los que solo cambian de color o de batería y valen lo mismo quedan en una sola línea: la lista es más corta, la IA no se
+ * confunde y puede dar el precio sin recitar el código interno. Un nombre escrito a mano queda como está.
+ */
+export function forCustomer(items: Product[]): Product[] {
+  const out: Product[] = []; const groups = new Map<string, { p: Product; colors: string[]; health: number[] }>();
+  for (const p of items) {
+    const code = /^([A-Z]{1,2})'\s*/.exec(p.name);
+    if (!code) { out.push(p); continue; }
+    let base = p.name.slice(code[0].length).trim(), color = '', health = 0;
+    const paren = /\(([^()]*)\)\s*$/.exec(base);
+    if (paren) {
+      base = base.slice(0, paren.index).trim();
+      health = Number(/BAT\.?\s*(\d{2,3})\s*%/i.exec(paren[1]!)?.[1] ?? 0);
+      color = paren[1]!.replace(/-?\s*BAT\.?\s*\d{2,3}\s*%/i, '').replace(/[-\s]+$/, '').trim();
+    }
+    base = base.replace(/^([A-Za-z]+)-\s*/, '$1 ').replace(/^(\w+) \1\b/i, '$1').replace(/\b(\d{1,2})\s*[-+]\s*(\d{2,3})(?=\s|GB|$)(?:\s*GB)?/gi, '$1/$2GB').replace(/\/(\d{2,3})(?![\dGT])/gi, '/$1GB')
+      .replace(/(?<![\d/])\b(64|128|256|512)\b(?!\s*(?:GB|\/|\d))/g, '$1GB').replace(/''|(?<=\d)"/g, ' pulgadas ').replace(/^APPLE (?=IPHONE|IPAD|MACBOOK|AIRPODS)/i, '').replace(/\s{2,}/g, ' ').trim();
+    const name = nice(base).slice(0, 150);
+    const shade = color.split(/\s+/).filter(Boolean).map((c) => COLOR_ES[c.toUpperCase()] ?? c.toLowerCase()).join(' ');
+    const key = `${plain(name)}|${p.price}|${p.available}|${health > 0}`;
+    const g = groups.get(key);
+    if (g) { if (shade && !g.colors.includes(shade)) g.colors.push(shade); if (health) g.health.push(health); if (p.stock !== null) g.p.stock = (g.p.stock ?? 0) + p.stock; continue; }
+    const item: Product = { ...p, name, category: p.category || (code[1] === 'T' ? 'Tablets' : '') };
+    groups.set(key, { p: item, colors: shade ? [shade] : [], health: health ? [health] : [] });
+    out.push(item);
+  }
+  for (const { p, colors, health } of groups.values()) {
+    const low = Math.min(...health), high = Math.max(...health);
+    p.details = [colors.length ? `${colors.length > 1 ? 'Colores' : 'Color'}: ${colors.join(', ')}.` : '', health.length ? `${USED}. Salud de batería: ${low === high ? low : `entre ${low} y ${high}`}.` : ''].filter(Boolean).join(' ');
+  }
+  return out;
+}
+/** El porcentaje de batería no es un descuento: se quita antes de buscar cifras inventadas. */
+export const withoutBattery = (s: string) => s.replace(/\bbater[ií]as?\b[^.!?\n$%]{0,40}\d{2,3}\s*%(?:\s*(?:a|al|y|o|-)\s*(?:el\s*)?\d{2,3}\s*%)?|\d{2,3}\s*%\s*(?:de|en) (?:la )?(?:salud de )?(?:la )?bater[ií]a/gi, 'batería');
+
 /** El mensaje dice que un producto no está, no hay o está agotado. Respi nunca lo dice: ofrece otra opción o pasa el chat. */
-export const DENIES = /\bno (?:lo |la |los |las )?(?:tenemos|manejamos|contamos con|disponemos de|vendemos|traemos|nos queda|nos quedan)\b|\bno hay (?:ese|esa|esos|esas|ning[uú]n|ninguna|disponib|existencias?|stock|unidades|en (?:stock|existencia|inventario|tienda)|modelos?|equipos?|iphone|samsung|celular)|\bno (?:lo |la )?hay\s*[.,!]|\bno (?:est[aá]|se encuentra|se encuentran|est[aá]n) disponibles?\b|\bagotad[oa]s?\b|\bsin (?:stock|existencias|unidades)\b|\bya no (?:hay|tenemos|queda|quedan|lo tenemos)\b|\bno (?:aparece|figura)n? en (?:nuestro|el) (?:inventario|cat[aá]logo)\b/i;
+export const DENIES = /\bno (?:lo |la |los |las )?(?:tenemos|manejamos|contamos con|disponemos de|vendemos|traemos|nos queda|nos quedan)\b|\bno hay (?:ese|esa|esos|esas|ning[uú]n|ninguna|disponib|existencias?|stock|unidades|en (?:stock|existencia|inventario|tienda)|modelos?|equipos?|iphone|samsung|celular)|\bno (?:lo |la )?hay\s*[.,!]|\bno (?:est[aá]|se encuentra|se encuentran|est[aá]n) disponibles?\b|\bagotad[oa]s?\b|\bsin (?:stock|existencias|unidades)\b|\bya no (?:hay|tenemos|queda|quedan|lo tenemos)\b|\bno (?:aparece|figura|est[aá])n? en (?:nuestro|el) (?:inventario|cat[aá]logo)\b/i;
 
 /** Productos que la respuesta da por existentes sin que el inventario lo confirme. */
 export function unconfirmedStock(reply: string, items: ProductData[]): string[] {
@@ -277,6 +329,8 @@ export const quotedIn = <T extends ProductData>(s: string, products: T[]) => [..
 /** Cambia cada etiqueta por el precio del inventario. */
 export const quote = (s: string, products: ProductData[]) => s.replace(TAG, (_, n: string) => { const p = products[Number(n) - 1]; return p && canQuote(p) ? ` ${cop(p.price!)}` : ''; }).replace(/ {2,}/g, ' ').replace(/^ /gm, '');
 const exact = (t: string) => VARIANTS.has(t) || /\d/.test(t);
+/** Lo que identifica a un equipo: modelo, versión y capacidad. La RAM, la pantalla o el procesador solo importan si hay otro igual. */
+const core = (p: ProductData) => tokens(p.name.replace(/\b\d{1,2}\s*[/+-]\s*(?=\d{1,4}\s*(?:gb|tb))/gi, ' ').replace(/\b\d+[.,]\d+/g, ' ').replace(/\b\d+\s*pulgadas\b/gi, ' ').replace(/\b(?:rtx|gtx|ddr)\s*\d+/gi, ' ').replace(/\b\d+\s*(?:gb\s*)?(?:de\s+)?ram\b/gi, ' ').replace(/\b(?:m\d|i\d|5g|4g)\b/gi, ' ')).filter(exact);
 /**
  * ¿Cada precio va junto al producto correcto? Devuelve qué está mal, o null.
  * «256GB en [P1]» con el precio del de 512 es un error aunque ambos precios existan.
@@ -298,7 +352,9 @@ export function quoteProblem(reply: string, products: ProductData[], inventory: 
     const near_ = new Set(tokens(`${before} ${after}`)); const own = everything(p);
     const anchors = tokens(p.name).filter((t) => !exact(t) && !COMMON.has(t));
     if (anchors.length && !anchors.some((t) => all.has(t))) return full;
-    for (const t of key(p)) if (!all.has(t) || (!near_.has(t) && quoted.some((q) => q && !key(q).includes(t)))) return full;
+    const main = new Set(core(p)); const me = [...main].sort().join();
+    const twins = inventory.filter((q) => q.price !== null && q.price !== p.price && [...new Set(core(q))].sort().join() === me && kindOf(q) === kindOf(p) && tokens(q.name)[0] === tokens(p.name)[0]);
+    for (const t of key(p).filter((x) => main.has(x) || twins.some((q) => !key(q).includes(x)))) if (!all.has(t) || (!near_.has(t) && quoted.some((q) => q && !key(q).includes(t)))) return full;
     // Junto al precio no puede haber un modelo o capacidad de otro producto. «se» también es una palabra común.
     const clause = before.split(/[!?\n;,:(]|\.(?!\d)|\bpero\b/).at(-1)!;
     if (tokens(clause).some((t) => exact(t) && t !== 'se' && t.length > 1 && names.has(t) && !own.has(t))) return `puso junto a otro producto el precio de «${p.name}»`;
