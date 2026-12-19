@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const calls: [string, unknown][] = [];
 vi.mock('@tanstack/react-start', () => ({ useServerFn: (f: unknown) => f }));
-vi.mock('@/lib/ai.functions', () => { const f = (name: string, data: unknown = null) => async (x: { data: unknown }) => { calls.push([name, x.data]); return { ok: true, data }; }; return { saveRespiPower: f('power'), saveNightMode: f('night'), saveNightKey: f('key'), testNight: f('test', { reply: 'Estamos fuera de horario laboral.', need: 'un iPhone', byAi: true }) }; });
+vi.mock('@/lib/ai.functions', () => { const f = (name: string, data: unknown = null) => async (x: { data: unknown }) => { calls.push([name, x.data]); return { ok: true, data }; }; return { saveRespiPower: f('power'), saveNightMode: f('night'), saveNightKey: f('key') }; });
 vi.mock('@/components/crm/training', () => ({ Section: (p: { title: string; hint: string; action?: unknown; children?: unknown }) => <section><h2>{p.title}</h2><p>{p.hint}</p>{p.action as never}{p.children as never}</section> }));
 import { RespiSwitches } from '@/components/crm/respi-switches';
 
@@ -24,10 +24,9 @@ describe('botones de Respi', () => {
     expect((screen.getByLabelText('Tienda') as HTMLInputElement).checked).toBe(true); expect((screen.getByLabelText('Otra') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByRole('switch', { name: 'Modo noche' })); await waitFor(() => expect(calls).toEqual([['night', { enabled: true, lines: [L] }]]));
   });
-  it('comprueba la clave antes de mandarla y muestra la prueba', async () => {
+  it('comprueba la clave antes de mandarla', async () => {
     render(<RespiSwitches data={data()} save={save as never}/>);
     const key = screen.getByLabelText('Clave del modo noche'); fireEvent.change(key, { target: { value: 'sk-123456789012345678901' } }); fireEvent.submit(key.closest('form')!); expect(screen.getByRole('alert').textContent).toMatch(/Groq/); expect(calls).toEqual([]);
-    const test = screen.getByLabelText('Mensaje de prueba del modo noche'); fireEvent.change(test, { target: { value: 'busco un iPhone' } }); fireEvent.submit(test.closest('form')!); expect(await screen.findByText(/Quedaría anotado: un iPhone/)).toBeTruthy();
   });
   it('quien no es administrador solo los ve', () => {
     render(<RespiSwitches data={data({ canSetKey: false, off: true })} save={save as never}/>);

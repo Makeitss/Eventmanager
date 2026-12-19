@@ -123,6 +123,18 @@ describe('Respi sola contesta lo que le piden', () => {
     say('tabla de surf'); expect((await run([c('hola'), r('¿Qué buscas?'), c('me interesa una tabla de surf')])).reply).toMatch(/no manejamos ese tipo/);
     say('insta360'); expect((await run([c('hola'), r('¿Qué buscas?'), c('me interesa una cámara insta360')])).reply).not.toMatch(/no manejamos/);
   });
+  it('no pierde el equipo en el que ya quedaron, aunque no sea un celular', async () => {
+    ai([null]); const inv: Product[] = ([['MacBook Pro M5 24/1TB 14', 7500000, 'Color: plateado.'], ['MacBook Air 15 pulgadas (M5) 16/512GB', 5300000, 'Colores: plateado, sky blue, starlight.'], ['MacBook Air 13 pulgadas (M5) 16/512GB', 4600000, 'Color: midnight.'], ['MSI Portátil Cyborg 15.6 pulgadas RTX 5050 16/512GB', 4000000, '']] as [string, number, string][]).map(([name, price, details], i) => ({ id: `m${i}`, name, category: '', price, otherPrices: '', available: true, stock: 2, details }));
+    const t: Turn[] = [c('autocad y photoshop, ¿qué me recomiendas?'), r('Te recomiendo el MacBook Pro 14 pulgadas M5, porque es potente. ¿Te gusta este o prefieres el MacBook Air de 15 pulgadas?')];
+    const say = async (body: string) => { t.push(c(body)); const x = (await write(db, 'org', null, t, null, '', inv, true)).result; t.push(r(x.reply)); return x; };
+    expect((await say('si me gusta, que precio tiene?')).reply).toMatch(/MacBook Pro M5.*\$7\.500\.000/);
+    expect((await say('pues cuanto vale la mac air de 15 pulgagas?')).reply).toMatch(/MacBook Air 15.*\$5\.300\.000/);
+    expect((await say('QUE PRECIO TIENE, DIME EL PRECIO')).reply).toMatch(/MacBook Air 15.*\$5\.300\.000/);
+    expect((await say('sky blue, no me puedes hacer una rebaja?')).reply).toMatch(/MacBook Air 15.*en sky blue está en \$5\.300\.000\. ¿Cuánto tenías pensado invertir/);
+    const lost = await say('pero si ya quedamos en que queria la mac air de 15 pulgadas, ya no les voy a comprar nada'); expect(lost.reply).toMatch(/^Tienes toda la razón, discúlpame.*MacBook Air 15.*sky blue/); expect(lost.needsHuman).toBe(false);
+    expect((await say('si')).caseKey).toBe('elige'); // Confirmó: ya es de una persona.
+    expect((await run([c('quiero un iphone 17'), r('El iPhone 17 está en $3.310.000. ¿Cuánto tenías pensado invertir?'), c('te doy 3 millones')])).caseKey).toBe('descuento');
+  });
   it('asesora un dron y pasa el chat cuando quiere el precio', async () => {
     ai([null]);
     const talk = [c('Estoy buscando un dron')]; const one = await run(talk); expect(one.reply).toMatch(/topografía.*\?/);

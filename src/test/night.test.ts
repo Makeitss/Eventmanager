@@ -5,9 +5,10 @@ const sends: string[] = [];
 vi.mock('@/lib/send.server', () => ({ sendMessage: async (_db: unknown, _r: unknown, _u: unknown, m: { text: string }) => { sends.push(m.text); return { ok: true }; } }));
 
 import { encryptKeys } from '@/lib/ai-writer.server';
-import { storeNight, storeOff, tryNight } from '@/lib/ai-night.server';
+import { nightReply, storeNight, storeOff, tryNight } from '@/lib/ai-night.server';
 import { tick } from '@/lib/ai-autopilot.server';
 import { nightInput, nightKeyInput } from '@/lib/ai';
+import type { Product } from '@/lib/inventory';
 import { forgetFailures } from '@/lib/ai-providers.server';
 import { courtesy, hoursText, lastClose, nextOpen, nightMessage, nightProblem, onlyHello, type Night } from '@/lib/night';
 
@@ -28,7 +29,7 @@ function memory(tables: Record<string, Row[]>) {
       select: () => q, eq: (k: string, v: unknown) => (tests.push((r) => r[k] === v), q), neq: (k: string, v: unknown) => (tests.push((r) => r[k] !== v), q), is: (k: string, v: unknown) => (tests.push((r) => (r[k] ?? null) === v), q),
       in: (k: string, v: unknown[]) => (tests.push((r) => v.includes(r[k])), q), lt: (k: string, v: string) => (tests.push((r) => r[k] < v), q), lte: (k: string, v: string) => (tests.push((r) => r[k] <= v), q), gte: (k: string, v: string) => (tests.push((r) => r[k] >= v), q),
       like: (k: string, v: string) => (tests.push((r) => String(r[k]).startsWith(v.replace('%', ''))), q), contains: (k: string, v: Row) => (tests.push((r) => Object.entries(v).every(([a, b]) => r[k]?.[a] === b)), q), or: () => q, not: () => q,
-      order: (k: string, o?: { ascending?: boolean }) => (sort ??= [k, o?.ascending !== false], q), limit: (x: number) => (top = x, q),
+      order: (k: string, o?: { ascending?: boolean }) => (sort ??= [k, o?.ascending !== false], q), limit: (x: number) => (top = x, q), range: () => q,
       update: (v: Row) => (change = v, q), insert: (v: Row | Row[]) => (added = (Array.isArray(v) ? v : [v]).map((x) => ({ id: `${name}-${++n}`, created_at: new Date().toISOString(), ...(name === 'ai_drafts' ? { status: 'pending' } : name === 'tasks' ? { done: false } : {}), ...x })), q), upsert: (v: Row | Row[]) => q['insert'](v), delete: () => q,
       maybeSingle: async () => ({ data: run()[0] ?? null, error: null }), single: async () => ({ data: run()[0] ?? null, error: null }), then: (ok: (x: object) => void) => ok({ data: run(), error: null }),
     };
@@ -82,7 +83,7 @@ describe('horario', () => {
 describe('qué dice de noche', () => {
   const n = (over: Partial<Night> = {}): Night => ({ when: 'mañana a las 9:00 a. m.', greet: 'buenas noches', name: 'Luis', sent: 0, known: false, fresh: 'hola', ...over });
   it('saluda, avisa que está cerrado y pregunta qué necesita', () => {
-    expect(nightMessage(n())).toBe('Hola, Luis, buenas noches. Te comunicas con ALVAGARA. En este momento estamos fuera de horario laboral, pero cuéntame qué necesitas y dejamos anotada tu solicitud para estar pendientes mañana a las 9:00 a. m., cuando abramos.');
+    expect(nightMessage(n())).toBe('Hola, Luis, buenas noches. Te comunicas con ALVAGARA. En este momento estamos fuera de horario laboral, pero te puedo ir asesorando y dejar lista tu solicitud para mañana a las 9:00 a. m., cuando abramos. Cuéntame, ¿qué estás buscando?');
     expect(nightMessage(n({ fresh: 'busco un iPhone 17' }))).toMatch(/ya recibimos tu solicitud/); expect(nightMessage(n({ sent: 1, known: true, fresh: 'uno azul' }))).toMatch(/^Listo, tu solicitud queda anotada/);
     expect(nightMessage(n({ fresh: 'quiero una hamburguesa' }))).toMatch(/fuera de horario laboral\. En ALVAGARA no manejamos ese tipo de productos/);
     expect(nightMessage(n({ fresh: 'eres un bot?' }))).toMatch(/respuesta automática/);
@@ -94,20 +95,21 @@ describe('qué dice de noche', () => {
     const ok = 'Hola, Luis, buenas noches. Estamos fuera de horario laboral; te atendemos mañana a las 9:00 a. m. ¿Qué necesitas?';
     expect(nightProblem(ok, n())).toBeNull();
     for (const bad of ['El iPhone está en $3.000.000.', 'Sí tenemos el iPhone 17.', 'No hay iPhone 17.', 'Te lo enviamos gratis.', 'Soy un asesor.', 'Entra a www.tienda.com.']) expect(nightProblem(`${ok} ${bad}`, n()), bad).not.toBeNull();
-    expect(nightProblem('Hola, estamos fuera de horario laboral. ¿Qué necesitas?', n())).toBe('no dice cuándo abre');
+    expect(nightProblem('Para AutoCAD conviene un portátil con tarjeta de video. ¿Lo quieres liviano o con más pantalla?', n({ fresh: 'algo para AutoCAD' }))).toBeNull(); // Asesorar sí puede.
   });
   it('distingue un saludo, un gracias y una solicitud', () => {
     expect(onlyHello('Hola buenas noches')).toBe(true); expect(onlyHello('busco un portátil')).toBe(false); expect(courtesy('ok muchas gracias 🙏')).toBe(true); expect(courtesy('gracias, y el precio?')).toBe(false);
+    expect(courtesy('sí', true)).toBe(false); expect(courtesy('listo gracias', true)).toBe(true); // «Sí» a una pregunta nuestra se contesta.
   });
 });
 
 describe('el pulso de noche', () => {
   it('contesta con la IA de su propia clave y deja la solicitud para cuando abran', async () => {
-    let used = ''; const good = 'Hola, Luis, buenas noches. Te comunicas con ALVAGARA. Estamos fuera de horario laboral, pero dejo anotado que buscas un iPhone 17 para atenderte mañana a las 9:00 a. m.';
-    vi.stubGlobal('fetch', async (_: string, init: { headers: Row }) => { used = init.headers['authorization']; return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: good, need: 'Busca un iPhone 17' }) } }] }); });
+    let used = ''; const good = 'Qué buena idea. Cuéntame, ¿lo quieres más para fotos o para el trabajo?';
+    vi.stubGlobal('fetch', async (_: string, init: { headers: Row; body: string }) => { used = init.headers['authorization']; return Response.json({ choices: [{ message: { content: init.body.includes('"required":["invented"]') ? '{"invented":[]}' : JSON.stringify({ reply: good, need: 'Busca un iPhone 17' }) } }] }); });
     await pulses(setup({ night }, undefined, await encryptKeys({ groq: 'gsk_del_dia', night: { groq: 'gsk_de_noche' } })));
-    expect(used).toBe('Bearer gsk_de_noche'); expect(sends).toEqual([good]);
-    expect(t['tasks']).toHaveLength(1); expect(t['tasks']![0]).toMatchObject({ assigned_to: ANA, title: 'Modo noche: Busca un iPhone 17', due_at: iso(at('2026-12-22T09:00:00')) });
+    expect(used).toBe('Bearer gsk_de_noche'); expect(sends).toEqual([`Hola, Luis, buenas noches. Te comunicas con ALVAGARA. Ahora estamos fuera de horario laboral y abrimos mañana a las 9:00 a. m., pero te puedo ir asesorando. ${good}`]);
+    expect(t['tasks']).toHaveLength(1); expect(t['tasks']![0]).toMatchObject({ assigned_to: ANA, title: 'Modo noche: Le interesa: iPhone 17', due_at: iso(at('2026-12-22T09:00:00')) });
     expect(t['conversations']![0]!['assigned_to']).toBe(ANA);
     // Si no hay a quién dejársela, el cliente igual recibe respuesta.
     sends.length = 0; const db = setup({ night }); t['profiles'] = []; await pulses(db); expect(sends).toHaveLength(1);
@@ -126,19 +128,33 @@ describe('el pulso de noche', () => {
       sends.length = 0; const x = setup(ai); t['conversations']![0]!['last_t'] = iso(now - 60_000); await pulses(x, now); expect(sends, JSON.stringify(ai)).toEqual([]);
     }
   });
-  it('no se mete si una persona escribió hace poco, si el cliente pidió no ser contactado, ni después de tres respuestas', async () => {
+  it('no se mete si una persona escribió hace poco, si el cliente pidió no ser contactado, ni después del máximo de respuestas', async () => {
     const mine = (source: string, ago: number, i: number) => ({ id: `x${i}`, conversation_id: 'c', from_me: true, source, type: 'chat', body: 'ok', ack: 2, is_auto: false, t: iso(NIGHT - ago), created_at: iso(NIGHT - ago) });
     const a = setup({ night }); t['messages']!.push(mine('phone', 600_000, 1)); await pulses(a); expect(sends).toEqual([]);
     const b = setup({ night }); t['conversations']![0]!['contacts'].do_not_contact = true; await pulses(b); expect(sends).toEqual([]);
-    const d = setup({ night }, ['y otra cosa']); t['messages']![0]!['id'] = 'otro'; t['messages']!.push(mine('ai_auto_sent', 600_000, 1), mine('ai_auto_sent', 500_000, 2), mine('ai_auto_sent', 400_000, 3)); await pulses(d); expect(sends).toEqual([]);
+    const d = setup({ night }, ['y otra cosa']); t['messages']![0]!['id'] = 'otro'; t['messages']!.push(...Array.from({ length: 15 }, (_, i) => mine('ai_auto_sent', 600_000 - i * 10_000, i))); await pulses(d); expect(sends).toEqual([]);
   });
   it('cuando dice qué necesita, completa el mismo seguimiento', async () => {
     const db = setup({ night }, ['hola']); await pulses(db); expect(t['tasks']![0]!['title']).toBe('Modo noche: escribió fuera de horario');
     const ms = NIGHT + 180_000;
     t['messages']!.push({ id: 'r1', conversation_id: 'c', from_me: true, source: 'ai_auto_sent', body: sends[0], ack: 2, is_auto: false, t: iso(NIGHT + 120_000), created_at: iso(ms) }, { id: 'm9', conversation_id: 'c', from_me: false, source: 'phone', body: 'necesito un portátil', ack: 1, is_auto: false, t: iso(ms), created_at: iso(ms) });
     Object.assign(t['conversations']![0]!, { last_t: iso(ms) }); vi.setSystemTime(ms + 20_000); await pulses(db, ms + 20_000);
-    expect(sends[1]).toMatch(/^Listo, tu solicitud queda anotada/); expect(t['tasks']).toHaveLength(1); expect(t['tasks']![0]!['title']).toBe('Modo noche: necesito un portátil');
+    expect(sends[1]).toMatch(/^En un portátil lo más importante/); expect(t['tasks']).toHaveLength(1); expect(t['tasks']![0]!['title']).toBe('Modo noche: necesito un portátil');
   });
+});
+
+describe('conversa de noche', () => {
+  const p = (name: string, price: number, details = ''): Product => ({ id: name, name, category: '', price, otherPrices: '', available: true, stock: 2, details });
+  const store = { inventory: [p('MacBook Air 15 pulgadas (M5) 16/512GB', 5300000, 'Colores: plateado, sky blue.'), p('MacBook Air 13 pulgadas (M5) 16/512GB', 4600000), p('MSI Portátil Cyborg 15.6 pulgadas RTX 5050 16/512GB', 4000000), p('iPhone 17 de 256GB', 3310000)], business: 'Dirección: Calle 1 #2-3, Bogotá.' };
+  const talk = async (msgs: string[], keys = {}) => { const turns: { out: boolean; body: string }[] = [], out: Awaited<ReturnType<typeof nightReply>>[] = []; for (const body of msgs) { turns.push({ out: false, body }); const sent = out.length; const r = await nightReply(keys, { when: 'mañana a las 9:00 a. m.', hours: 'lunes a sábado, de 9:00 a. m. a 7:00 p. m.', greet: 'buenas noches', name: '', sent, known: sent > 0, fresh: body }, turns, store); out.push(r); turns.push({ out: true, body: r.reply }); } return out; };
+  it('asesora, pero precio, descuento y compra esperan a que abran, con el horario', async () => {
+    const r = await talk(['hola', 'necesito un portátil para autocad', 'cuánto vale la mac air de 15 pulgadas?', 'sky blue, me haces una rebaja?', 'la quiero comprar ya', 'pero si ya quedamos en la mac air de 15']);
+    expect(r[1]!.reply).toContain('MSI Portátil Cyborg'); expect(r[2]!.reply).toMatch(/MacBook Air 15 pulgadas.*hay que esperar a que ALVAGARA abra y te atendemos mañana a las 9:00 a\. m\. Nuestro horario es lunes a sábado/);
+    expect(r[5]!.reply).toMatch(/^Tienes toda la razón, discúlpame\. Ya tengo claro que quieres el MacBook Air 15/); expect(r[5]!.need).toBe('Le interesa: MacBook Air 15 pulgadas (M5) 16/512GB en sky blue');
+    for (const x of r) { expect(x.reply).not.toMatch(/\$|\d\.\d{3}/); expect(x.reply).not.toMatch(/m\.\./); } expect(new Set(r.map((x) => x.reply)).size).toBe(r.length);
+  });
+  it('un reclamo o pedir un asesor queda anotado para una persona', async () => { const [r] = await talk(['no me prende el celular que compré']); expect(r!.reply).toMatch(/una persona del equipo te atienda mañana/); expect(r!.need).toMatch(/^Falla del equipo/); });
+  it('si la IA da un precio, sale lo que arma el código', async () => { reply('El MSI Portátil Cyborg está en $4.000.000, ¿lo quieres?'); const r = await talk(['hola', 'un portátil para autocad'], { groq: 'gsk_x' }); expect(r[1]!.byAi).toBe(false); expect(r[1]!.reply).not.toContain('$'); });
 });
 
 describe('apagar a Respi', () => {
@@ -157,5 +173,5 @@ describe('apagar a Respi', () => {
 it('la clave es de Groq o NVIDIA, y encendido pide una línea', async () => {
   expect(nightKeyInput.safeParse({ key: 'gsk_12345678901234567890' }).success).toBe(true); expect(nightKeyInput.safeParse({ key: 'sk-12345678901234567890' }).success).toBe(false); expect(nightKeyInput.safeParse({ key: null }).success).toBe(true);
   expect(nightInput.safeParse({ enabled: true, lines: [] }).success).toBe(false);
-  expect((await tryNight(setup({}), ORG, 'hola, soy Marta')).reply).toMatch(/^Hola, Marta, buenas noches/);
+  expect((await tryNight(setup({}), ORG, [{ out: false, body: 'hola, soy Marta' }])).reply).toMatch(/^Hola, Marta, buenas noches/);
 });

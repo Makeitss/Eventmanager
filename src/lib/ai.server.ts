@@ -185,12 +185,6 @@ export async function saveNightKey(s: Session, key: string | null) {
   await audit(s, org, key ? 'ai_key_saved' : 'ai_key_removed', profile.id, { provider: 'noche' });
   return null;
 }
-export async function tryNightReply(s: Session, text: string) {
-  const { org } = await trainer(s);
-  const { reply, need, byAi } = await tryNight(s.admin, org, text);
-  return { reply, need, byAi };
-}
-
 /** Enciende o apaga «Respi atiende solo». */
 export async function saveAlone(s: Session, input: AloneSettings) {
   const { org, admin } = await trainer(s);
@@ -225,8 +219,12 @@ export async function removeItem(s: Session, table: 'ai_knowledge_items' | 'ai_e
 
 // ---------- Probador ----------
 /** Probador: no toca clientes ni guarda nada. */
-export async function tryReply(s: Session, advisorId: string | null, turns: Turn[]): Promise<Reply> {
+export async function tryReply(s: Session, advisorId: string | null, turns: Turn[], night = false): Promise<Reply> {
   const { org } = await trainer(s);
+  if (night) {
+    const r = await tryNight(s.admin, org, turns);
+    return { reply: r.reply, silent: false, needsHuman: false, reason: '', nextStep: r.need ? `al abrir, atiende esto: ${r.need}` : '', missing: [], sources: r.sources, byCode: r.byAi ? 'modo noche' : 'modo noche, sin gastar la IA' };
+  }
   // En la cuenta de Respi se prueba como atiende sola: dice a quién pasaría el chat.
   const alone = await readAlone(s.admin, org);
   const solo = !!advisorId && alone.advisorId === advisorId;

@@ -36,7 +36,7 @@ export const keyInput = z.object({ advisorId, provider: z.enum(PROVIDERS), key: 
 export const knowledgeInput = z.object({ id: id.optional(), advisorId, kind: z.enum(['faq', 'policy', 'snippet']), title: text(150).min(1, 'Escribe un título'), content: text(4000).min(1, 'Escribe el contenido'), enabled: z.boolean() });
 export const exampleInput = z.object({ id: id.optional(), advisorId, customer: text(1000).min(1, 'Escribe el mensaje del cliente'), reply: text(1500).min(1, 'Escribe la respuesta ideal') });
 export const itemInput = z.object({ id });
-export const testInput = z.object({ advisorId, messages: z.array(z.object({ out: z.boolean(), body: text(1500).min(1) })).min(1).max(30) });
+export const testInput = z.object({ advisorId, /** Contestar como el modo noche. */ night: z.boolean().optional(), messages: z.array(z.object({ out: z.boolean(), body: text(1500).min(1) })).min(1).max(30) });
 
 export const suggestInput = z.object({ conversationId: id, instruction: text(300).default('') });
 /** Pregunta del asesor a Respi. `before`: lo que ya hablaron, para poder seguir el hilo. */
@@ -78,7 +78,6 @@ export type NightSettings = z.infer<typeof nightInput>;
 export const NIGHT_DEFAULT: NightSettings = { enabled: false, lines: [] };
 export const powerInput = z.object({ on: z.boolean() });
 export const nightKeyInput = z.object({ key: z.string().trim().min(20, 'La clave está incompleta').max(300).refine((k) => /^(?:gsk_|nvapi-)/.test(k), 'La clave debe ser de Groq (empieza por gsk_) o de NVIDIA (empieza por nvapi-)').nullable() });
-export const nightTestInput = z.object({ text: text(600).min(1, 'Escribe un mensaje') });
 /** Clave de Groq propia de una línea de Respi, para repartir las consultas. null la quita. */
 export const lineKeyInput = z.object({ lineId: id, key: z.string().trim().min(20, 'La clave está incompleta').max(300).nullable() });
 /** El cliente pide a una persona o pregunta si habla con una máquina: no se le responde como si nada. */
@@ -158,7 +157,7 @@ const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\
 const TOPICS: [string, RegExp][] = [
   ['existencias', /\b(disponibles?|en stock|existencias?|en bodega|entrega inmediata|al instante|hoy mismo)\b|(?<!no )(?<!no l[oa]s? )\btenemos\b/], ['productos agotados', /\b(agotad[oa]s?|no (l[oa]s? )?(tenemos|hay|quedan?|estan? disponibles?))\b/], ['reservas', /\b(reserv\w*|apart(?!ament|e\b)\w*|separ(ar\w*|amos|emos\w*))\b/],
   ['garantía', /\bgarantias?\b/], ['envíos', /\b(envios?|enviamos|domicilios?|entregas?|entregamos)\b/], ['cuotas o crédito', /\b(cuotas?|addi|sistecredito|financia\w*|creditos?)\b/],
-  ['formas de pago', /\b(transferencias?|link de pago|tarjetas?|efectivo|nequi|daviplata|contra ?entrega|pse)\b/], ['avisos', /\b(te|le) (avis|notific)\w*/], ['explicar la compra', /\b(proceso|pasos) de (la )?compra\b|\bcomo (es|funciona|se hace) la compra\b/],
+  ['formas de pago', /\b(transferencias?|link de pago|tarjetas?(?! (?:de (?:video|sonido|red|memoria)|grafica|madre|dedicada|sim))|efectivo|nequi|daviplata|contra ?entrega|pse)\b/], ['avisos', /\b(te|le) (avis|notific)\w*/], ['explicar la compra', /\b(proceso|pasos) de (la )?compra\b|\bcomo (es|funciona|se hace) la compra\b/],
   ['equipos usados', /\b(usad[oa]s?|parte de pago|retoma\w*)\b/], ['regalos o descuentos', /\b(gratis|obsequi\w*|regal\w*|descuentos?|promocion\w*)\b/], ['devoluciones', /\b(devoluci\w*|reembols\w*)\b/],
 ];
 // «Te confirmo que sí enviamos» es una afirmación, no una duda.

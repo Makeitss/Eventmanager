@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { adviceInput, aloneInput, autoInput, nightInput, nightKeyInput, nightTestInput, powerInput, lineKeyInput, chatAiInput, discardInput, draftIdInput, exampleInput, itemInput, keyInput, knowledgeInput, profileInput, sendDraftInput, suggestInput, testInput } from './ai';
+import { adviceInput, aloneInput, autoInput, nightInput, nightKeyInput, powerInput, lineKeyInput, chatAiInput, discardInput, draftIdInput, exampleInput, itemInput, keyInput, knowledgeInput, profileInput, sendDraftInput, suggestInput, testInput } from './ai';
 import type { Result } from './commerce';
 
 type Server = typeof import('./ai.server');
@@ -33,7 +33,7 @@ export const saveExample = createServerFn({ method: 'POST' }).middleware([requir
 export const removeExample = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => itemInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.removeItem(s, 'ai_examples', data.id)));
 export const testTraining = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
-  .validator((d: unknown) => testInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.tryReply(s, data.advisorId, data.messages)));
+  .validator((d: unknown) => testInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.tryReply(s, data.advisorId, data.messages, data.night)));
 
 export const suggestReply = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => suggestInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.suggest(s, data.conversationId, data.instruction)));
@@ -59,7 +59,5 @@ export const saveNightMode = createServerFn({ method: 'POST' }).middleware([requ
   .validator((d: unknown) => nightInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.saveNight(s, data)));
 export const saveNightKey = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => nightKeyInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.saveNightKey(s, data.key)));
-export const testNight = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
-  .validator((d: unknown) => nightTestInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.tryNightReply(s, data.text)));
 export const saveRespiLineKey = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => lineKeyInput.parse(d)).handler(({ context, data }) => run(context, (ai, s) => ai.saveLineKey(s, data.lineId, data.key)));

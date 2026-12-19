@@ -1,13 +1,14 @@
-// Modo noche: qué se le dice al cliente fuera del horario laboral. Sin acceso a datos ni a la IA.
+// Modo noche: qué se le dice al cliente fuera del horario laboral. Conversa y asesora, pero precios y cierre de la venta esperan a
+// que abra ALVAGARA. Sin acceso a datos ni a la IA.
 import type { Config } from './analysis/rules';
 import { figures, inventedNumbers, unsupported } from './ai';
+import { ASKS_ADVICE, compose, faq, ignores, LEAKS, LOST, ONLY_HELLO, PRICE_ASK, repeats, toneOf, unknownModels, YES, type Wish } from './wishes';
 import { signalOf } from './handoff';
 import { foreignIn } from './foreign';
-import { DENIES } from './inventory';
-import { LEAKS, ONLY_HELLO } from './wishes';
+import { DENIES, withoutBattery, type Product } from './inventory';
 
-/** Respuestas por cliente en cada cierre: saluda, anota y confirma. Después calla hasta que abra la tienda. */
-export const MAX_NIGHT = 3;
+/** Respuestas por cliente en cada cierre. Después calla hasta que abra la tienda. */
+export const MAX_NIGHT = 15;
 const DAY = 86_400, BOGOTA = -5 * 3600;
 const DAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const seconds = (hhmm: string) => Number(hhmm.slice(0, 2)) * 3600 + Number(hhmm.slice(3, 5)) * 60;
@@ -43,7 +44,7 @@ const THANKS = /^(?:\s|[,.;:!?¡¿)(]|\p{Extended_Pictographic}|\b(?:ok|okay|val
 /** Solo saludó: todavía no dice qué necesita. */
 export const onlyHello = (text: string) => !text.trim() || ONLY_HELLO.test(plain(text));
 /** «Ok, gracias»: después de haberle respondido, no hace falta nada más. */
-export const courtesy = (text: string) => THANKS.test(plain(text));
+export const courtesy = (text: string, asked = false) => THANKS.test(plain(text)) && (!asked || /\b(?:gracias|chao|hasta|noches?|atent[oa]|feliz)\b/.test(plain(text))); // «Sí» a una pregunta nuestra no es una despedida.
 
 export interface Night {
   /** «mañana a las 9:00 a. m.» */ when: string;
@@ -52,34 +53,93 @@ export interface Night {
   /** Cuántas veces ya se le respondió desde que cerró. */ sent: number;
   /** Ya hablaba con la tienda hace poco: no se le vuelve a saludar. */ known: boolean;
   /** Lo que escribió ahora. */ fresh: string;
+  /** «lunes a sábado, de 9:00 a. m. a 7:00 p. m.» */ hours?: string;
 }
 /** Pide algo que no tiene nada que ver con la tienda: se le dice y no se anota como solicitud. */
 export const notOurs = (fresh: string) => foreignIn(fresh)?.mixed === false;
-/** El mensaje de siempre. Sale si el modo noche no tiene clave, si su IA falla o si lo que escribió no pasa los controles. */
-export function nightMessage(n: Night): string {
-  const hello = n.known ? '' : `Hola${n.name ? `, ${n.name}` : ''}, ${n.greet}. Te comunicas con ALVAGARA. `;
+/** El mensaje de siempre, cuando todavía no se sabe qué busca o no hay con qué asesorar. */
+export const nightMessage = (n: Night) => tidy(plainMessage(n));
+function plainMessage(n: Night): string {
+  const hello = helloOf(n);
   if (signalOf(n.fresh) === 'bot') return `${hello}Sí, esta es una respuesta automática porque estamos fuera de horario laboral. Cuéntame qué necesitas y una persona del equipo lo revisa ${n.when}.`;
   if (notOurs(n.fresh)) return `${hello}${n.sent ? '' : 'En este momento estamos fuera de horario laboral. '}En ALVAGARA no manejamos ese tipo de productos: somos una tienda de tecnología. Si necesitas un celular, un computador o un accesorio, cuéntame y lo dejamos anotado para ${n.when}.`;
   if (n.sent === 0) return onlyHello(n.fresh)
-    ? `${hello}En este momento estamos fuera de horario laboral, pero cuéntame qué necesitas y dejamos anotada tu solicitud para estar pendientes ${n.when}, cuando abramos.`
+    ? `${hello}En este momento estamos fuera de horario laboral, pero te puedo ir asesorando y dejar lista tu solicitud para ${n.when}, cuando abramos. Cuéntame, ¿qué estás buscando?`
     : `${hello}En este momento estamos fuera de horario laboral, pero ya recibimos tu solicitud y quedamos pendientes para atenderte ${n.when}, cuando abramos. ¿Quieres agregar algún detalle?`;
   if (onlyHello(n.fresh)) return `Seguimos fuera de horario laboral. Cuéntame qué necesitas y lo dejamos anotado para ${n.when}.`;
-  return n.sent === 1 ? `Listo, tu solicitud queda anotada. Quedamos pendientes para atenderte ${n.when}. ¡Gracias por escribirnos!` : `Perfecto, también queda anotado. Quedamos pendientes ${n.when}.`;
+  return n.sent === 1 ? `Listo, tu solicitud queda anotada. Quedamos pendientes para atenderte ${n.when}. ¿Quieres agregar algún detalle?` : `Perfecto, también queda anotado. Quedamos pendientes ${n.when}.`;
+}
+const helloOf = (n: Night) => (n.known ? '' : `Hola${n.name ? `, ${n.name}` : ''}, ${n.greet}. Te comunicas con ALVAGARA. `);
+/** En la primera respuesta del cierre, antes de asesorar: que sepa que está cerrado y cuándo abren. */
+export const opening = (n: Night) => `${helloOf(n)}${n.sent ? '' : `Ahora estamos fuera de horario laboral y abrimos ${n.when}, pero te puedo ir asesorando. `}`;
+
+// ---------- Precios y cierre: esperan a que abran ----------
+const CLOSES = /\b(?:compr(?:ar|arlo|arla|o)|pag(?:o|ar|arlo|arla)|separ\w*|apart(?:ar\w*|a|ame\w*|o)|reserv\w*|rebaj\w*|descuent\w*|cuotas?|credito|financ\w*|addi|me l[oa] llevo|l[oa] llevo|l[oa] quiero|disponib\w*|factura|parte de pago|link|nequi|cuenta)\b/;
+const CHEAP = /\b(?:muy|tan|esta|que) car[oa]s?\b|no me alcanza/;
+/** Pide precio, pagar, separar, descuento o envío: de noche eso se explica, no se resuelve. */
+export const wantsDeal = (n: Night, w: Wish, lastOut = '') => {
+  const t = plain(n.fresh); const known = !!w.focus || w.accepted || !!w.model;
+  return PRICE_ASK.test(t) || CHEAP.test(t) || (CLOSES.test(t) && (known || !/\b(?:quiero|busco|quisiera|necesito|me gustaria) comprar\b/.test(t))) || (known && LOST.test(t)) || (!!w.focus && /Lo dejo anotado|Es el que quieres/.test(lastOut) && YES.test(t) && t.length < 40);
+};
+/** De qué equipo habla, con el color si ya lo escogió. Sin precio. */
+export function thingOf(w: Wish, theirs: string[]): string {
+  if (w.missing && !w.accepted) return w.missing;
+  const p = w.focus; if (!p) return w.outside;
+  const tone = [...theirs].reverse().map((x) => toneOf(p, x)).find(Boolean);
+  return `${p.name}${tone ? ` en ${tone}` : ''}`;
+}
+export function dealMessage(n: Night, thing: string, sent: string[]): string {
+  const t = plain(n.fresh), sorry = LOST.test(t) ? 'Tienes toda la razón, discúlpame. ' : '';
+  const hours = n.hours ? ` Nuestro horario es ${n.hours}.` : '';
+  const what = /\b(?:rebaj\w*|descuent\w*)\b/.test(t) || CHEAP.test(t) ? 'el precio y cualquier descuento los revisa el equipo' : /\b(?:cuotas?|credito|financ\w*|addi)\b/.test(t) ? 'el crédito y el precio los revisa el equipo' : /\b(?:disponib\w*)\b/.test(t) ? 'la disponibilidad y el precio los confirma el equipo' : 'el precio y el cierre de la compra los maneja el equipo';
+  const What = what[0]!.toUpperCase() + what.slice(1), hello = helloOf(n);
+  const options = thing ? [
+    ...(sorry ? [`${sorry}Ya tengo claro que quieres el ${thing}: queda anotado, y ${n.when}, apenas abramos, te damos el precio y cerramos la compra.`] : []),
+    `Ya dejé anotado que te interesa el ${thing}. ${What} en horario laboral: hay que esperar a que ALVAGARA abra y te atendemos ${n.when}.${hours} Mientras tanto, ¿quieres que te cuente algo más de ese equipo?`,
+    `A esta hora solo te puedo asesorar; ${what} cuando abramos. Tu solicitud del ${thing} ya quedó anotada y te escribimos ${n.when}. ¿Tienes alguna otra duda del equipo?`,
+    `Te entiendo. Como estamos cerrados, ${what}, y eso lo ven contigo ${n.when}. El ${thing} sigue anotado. ¿Te resuelvo alguna otra duda mientras tanto?`,
+    `Eso queda pendiente para ${n.when}, apenas abramos: ${what}. Cualquier otra duda del ${thing} te la resuelvo por aquí.`,
+  ] : [
+    `${sorry}${What} en horario laboral: hay que esperar a que ALVAGARA abra y te atendemos ${n.when}.${hours} ¿Qué equipo te interesa? Así lo dejo anotado y te voy asesorando.`,
+    `${sorry}A esta hora solo te puedo asesorar; ${what} cuando abramos. Dime qué equipo buscas y te escribimos con toda la información ${n.when}.`,
+    `${sorry}Los precios te los damos ${n.when}. ¿Qué equipo quieres que deje anotado?`,
+  ];
+  return tidy(hello + (options.find((x) => !repeats(hello + x, sent.slice(-3))) ?? options.at(-1)!));
+}
+/** «a. m..» → «a. m.» */
+const tidy = (s: string) => s.replace(/m\.\.(?!\.)/g, 'm.');
+/** «Sí», cuando se le ofreció contarle más del equipo. */
+export const moreAbout = (n: Night, thing: string, lastOut: string) => (thing && YES.test(plain(n.fresh)) && n.fresh.length < 25 && /algo más de ese equipo|otra duda|Cualquier otra duda/.test(lastOut) ? `Claro que sí. ¿Qué te gustaría saber del ${thing}: la pantalla, la batería, el rendimiento o si te sirve para lo que necesitas?` : '');
+/** Una queja o alguien que pide una persona: de noche se anota y se dice cuándo lo atienden. */
+export const careMessage = (n: Night) => `${helloOf(n)}Gracias por contármelo. ${n.sent ? 'A' : 'En este momento estamos fuera de horario laboral y a'} esta hora no hay asesores, pero ya dejé tu mensaje anotado para que una persona del equipo te atienda ${n.when}, apenas abramos. ¿Quieres agregar algún detalle para que lo tengan a la mano?`;
+
+/** Lo que arma el código con el inventario, sin un solo precio. */
+export function nightCompose(w: Wish, n: Night, business: string, sent: string[], lastOut: string): string {
+  const info = faq(n.fresh, business); if (info) return opening(n) + info;
+  for (const other of [false, true]) {
+    const raw = compose(w, { name: '', greet: null, fresh: n.fresh, business, shown: lastOut, advice: ASKS_ADVICE.test(n.fresh), other });
+    const s = raw.replace(/ por \$\d{1,3}(?:\.\d{3})*/g, '').replace(/ está en \$\d{1,3}(?:\.\d{3})*/g, ' te puede servir').replace(/te l(os?) confirmo aparte/g, `te l$1 confirma el equipo ${n.when}`)
+      .replace(/¿Quieres que te confirme el precio del [^?]*?, o te asesoro/g, '¿Te asesoro').replace(/¿Quieres que te confirme precio y disponibilidad\?/g, `El precio y la disponibilidad te los confirma el equipo ${n.when}.`)
+      .replace(/¿Quieres que lo dejemos listo\?/g, '¿Lo dejo anotado para cuando abramos?').replace(/¿Te gustaría llevar ese o quieres que veamos otra opción\?/g, '¿Es el que quieres o miramos otra opción?');
+    if (s && !/\$/.test(s) && !repeats(opening(n) + s, sent)) return tidy(opening(n) + s);
+  }
+  return '';
 }
 
-/** De noche no se vende ni se confirma nada. Estas palabras solo valen si las usó el cliente («preguntas por el precio…»). */
-const TOPICS = /\b(?:disponib\w*|precios?|garantias?|envios?|creditos?|cuotas|reserv\w*|apart\w*|separ\w*)\b/g;
-const SELLS = /\b(?:tenemos|cuesta|cuestan|valen|descuento|promocion|gratis|te recomiendo|claro que si)\b/;
 const CLAIMS_PERSON = /\bsoy (?:una persona|humano|humana|un asesor|una asesora|asesor|asesora)\b|\bno soy (?:un )?(?:bot|robot)\b/;
-/** Por qué no puede salir lo que escribió la IA de noche, o null si está bien. */
-export function nightProblem(reply: string, n: Night): string | null {
-  const t = plain(reply), said = plain(n.fresh);
-  if (reply.length < 20 || reply.length > 420) return 'largo';
-  if (figures(reply).size || reply.includes('$')) return 'cifras';
-  if (DENIES.test(reply) || SELLS.test(t) || (t.match(TOPICS) ?? []).some((w) => !said.includes(w.slice(0, 5))) || unsupported(reply, [n.fresh, n.when]).length) return 'promete o vende';
+/** Lo que respalda la respuesta de noche: productos, datos del negocio y la conversación. */
+export interface Support { facts: string; talk: string; inventory: Product[]; wish: Wish; sent: string[] }
+/** Por qué no puede salir lo que escribió la IA de noche, o null si está bien. Puede asesorar; nunca dar un precio, prometer ni cerrar. */
+export function nightProblem(reply: string, n: Night, s?: Support): string | null {
+  const t = plain(reply), sources = [s?.facts ?? '', s?.talk ?? '', n.fresh, n.when, n.hours ?? ''];
+  if (reply.length < 20 || reply.length > 700) return 'largo';
+  if (figures(withoutBattery(reply)).size || /\$|\[\s*(?:p\s*\d|valor)/i.test(reply)) return 'cifras';
+  if (/\b(?:cuesta|cuestan|vale|valen|descuento|promocion|gratis|te l[oa] (?:separo|aparto|reservo|envio))\b/.test(t)) return 'habla de precios o cierra la venta';
+  if (DENIES.test(reply) || unsupported(reply, sources).length) return 'promete o niega';
   if (LEAKS.test(reply) || CLAIMS_PERSON.test(t) || /https?:|www\./.test(t)) return 'texto que no debe salir';
-  if (!t.includes(plain(n.when))) return 'no dice cuándo abre';
-  if (n.sent === 0 && !/fuera de(?:l| nuestro)? horario|horario laboral/.test(t)) return 'no avisa que está cerrado';
-  if (inventedNumbers(reply, [n.when, n.fresh]).length) return 'números inventados';
-  return n.known && /^\s*¡?hola\b/.test(t) ? 'vuelve a saludar' : null;
+  if (inventedNumbers(reply, sources).length) return 'números inventados';
+  if (!s) return null;
+  if (/fuera de(?:l)? horario|te comunicas con/.test(t)) return 'repite el aviso que ya agrega el sistema';
+  if (unknownModels(reply, s.inventory, `${s.talk}\n${n.fresh}`).length) return 'nombra un equipo que no está';
+  return repeats(reply, s.sent) ? 'repite' : ignores(reply, s.wish, n.fresh) ? 'vuelve a preguntar qué busca' : null;
 }

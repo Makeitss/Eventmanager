@@ -130,7 +130,7 @@ export const SIGNALS: [CaseKey, RegExp][] = [
   ['separar', /sep[aá]r(?:a|e)(?:me)?(?:lo|la)\b|separ(?:arlo|arla|ármelo|ármela)|me (?:lo|la) (?:separas|separan|apartas|apartan|puedes separar|puedes apartar)|no (?:lo|la) vendas|ap[aá]rt(?:a|e)(?:me)?(?:lo|la)\b/i],
   ['factura_datos', /a nombre de qui[eé]n (?:sale |va )?la factura|qu[eé] datos (?:necesitas|necesitan|ocupas) para (?:la factura|facturar)/i],
   ['visita', /\b(?:voy|paso|pasar[eé]|ir[eé]) (?:hoy|ma[ñn]ana|ahorita|para all[aá]|en un rato|esta tarde|el (?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo))|(?:hoy|ma[ñn]ana|ahorita|esta tarde) (?:paso|voy|me paso|caigo)\b|\bya voy\b|voy saliendo|ag[eé]nd(?:a|e)me|ag[eé]ndame|puedo ir (?:hoy|ma[ñn]ana|el)/i],
-  ['elige', /quiero comprar(?:lo|la)\b|c[oó]mo (?:hago para |puedo |lo |la )(?:compr|adquir)|me (?:lo |la )?llevo\b|\blo compro\b|\bla compro\b|(?:ese|esa) me sirve|me quedo con (?:el|la|ese|esa)/i],
+  ['elige', /quiero comprar(?:lo|la)\b|\b(?:lo|la) quiero comprar\b|\b(?:lo|la) llevo\b|\bquiero llevarme(?:lo|la)\b|c[oó]mo (?:hago para |puedo |lo |la )(?:compr|adquir)|me (?:lo |la )?llevo\b|\blo compro\b|\bla compro\b|(?:ese|esa) me sirve|me quedo con (?:el|la|ese|esa)/i],
 ];
 /** El primer caso que el cliente dejó claro en lo que acaba de escribir. */
 export const signalOf = (text: string): CaseKey | null => SIGNALS.find(([, rx]) => rx.test(text))?.[0] ?? null;

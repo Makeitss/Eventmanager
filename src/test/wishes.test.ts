@@ -134,7 +134,7 @@ describe('entiende qué pidió', () => {
   });
   it('con el equipo claro, responde color, garantía y descuento sin volver a preguntar cuál', () => {
     const ask = (q: string) => say([c('iphone 17'), r('Te puedo ofrecer el iPhone 17 de 256GB.'), c(q)]);
-    expect(ask('qué color tiene?')).toMatch(/^El iPhone 17.* está en azul/); expect(ask('me das descuento?')).toMatch(/pensado invertir en el iPhone 17/);
+    expect(ask('qué color tiene?')).toMatch(/^El iPhone 17.* está en azul/); expect(ask('me das descuento?')).toMatch(/iPhone 17.*está en .*¿Cuánto tenías pensado invertir\?/);
     expect(wishOf([c('el 18 pro y el iphone 17, precio')], stock).also).toHaveLength(2);
   });
   it('dirección, horario y pagos salen de los datos del negocio', () => {
