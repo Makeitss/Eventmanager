@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { CircleAlert, KeyRound, Pencil, Plus, Send, Trash2 } from 'lucide-react';
@@ -134,9 +134,10 @@ function LineKey({ line, canSet, save }: { line: TrainingData['lines'][number]; 
 }
 
 const FIELDS: [keyof Behaviour & string, string, string, number, number][] = [
-  ['systemPrompt', 'Instrucciones', 'Cómo debe atender, paso a paso', 8000, 9], ['tone', 'Tono', 'Por ejemplo: cercano, mensajes cortos, un emoji', 500, 2], ['businessInfo', 'Datos del negocio', 'Dirección, horario, formas de pago, envíos', 4000, 4],
+  ['systemPrompt', 'Sobre la empresa', 'Quiénes son, qué venden y qué los hace diferentes', 8000, 6], ['tone', 'Tono', 'Por ejemplo: cercano, mensajes cortos, un emoji', 500, 2], ['businessInfo', 'Datos del negocio', 'Dirección, horario, formas de pago, envíos', 4000, 4],
   ['rulesDo', 'Siempre', 'Qué debe hacer siempre', 2000, 3], ['rulesDont', 'Nunca', 'Qué no debe hacer nunca', 2000, 3], ['escalation', 'Cuándo debe revisarlo una persona', 'Reclamos, garantías, pagos…', 2000, 3], ['signature', 'Firma', 'Opcional', 200, 1],
 ];
+const MAIN = new Set<string>(['systemPrompt', 'businessInfo']);
 function BehaviourForm({ data, who, save }: Part) {
   const request = useServerFn(saveTraining); const stored = data.profiles.find((p) => p.advisorId === who); const versions = data.versions.filter((v) => v.advisorId === who);
   const [base, setBase] = useState<Behaviour>(() => stored ? behaviour.parse(stored) : emptyBehaviour); const [form, setForm] = useState(base); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
@@ -150,7 +151,8 @@ function BehaviourForm({ data, who, save }: Part) {
   return <Section title="Comportamiento" hint="Cada vez que guardas queda una versión que puedes recuperar." action={<label className="training-switch"><Switch checked={form.enabled} disabled={busy} aria-label="IA activa" onCheckedChange={(enabled) => setForm({ ...form, enabled })}/>{form.enabled ? 'Activa' : 'Pausada'}</label>}>
     <form className="member-form" onSubmit={(e) => { e.preventDefault(); void submit(form); }}>
       {who === null && !form.systemPrompt && <Button type="button" variant="outline" onClick={() => setForm({ ...starter, model: form.model, enabled: form.enabled, businessInfo: form.businessInfo })}>Empezar con una plantilla</Button>}
-      {FIELDS.map(([name, label, placeholder, max, rows]) => <label key={name} className="training-field"><span>{label}<em>{String(form[name]).length.toLocaleString('es-CO')} / {max.toLocaleString('es-CO')}</em></span><textarea rows={rows} maxLength={max} placeholder={placeholder} value={String(form[name])} onChange={(e) => setForm({ ...form, [name]: e.target.value })}/></label>)}
+      <p className="training-note">Aquí solo va la información de la empresa. Cómo asesora Respi, qué puede decir y cuándo pasa un chat ya viene incluido.</p>
+      {[FIELDS.filter(([n]) => MAIN.has(n)), FIELDS.filter(([n]) => !MAIN.has(n))].map((group, g) => { const list = group.map(([name, label, placeholder, max, rows]) => <label key={name} className="training-field"><span>{label}<em>{String(form[name]).length.toLocaleString('es-CO')} / {max.toLocaleString('es-CO')}</em></span><textarea rows={rows} maxLength={max} placeholder={placeholder} value={String(form[name])} onChange={(e) => setForm({ ...form, [name]: e.target.value })}/></label>); return g ? <details key={g} className="training-extra" open={!!group.some(([n]) => form[n]) || undefined}><summary>Ajustes propios (opcional)</summary>{list}</details> : <Fragment key={g}>{list}</Fragment>; })}
       <label>Modelo<select value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>{Object.entries(MODELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       {error && <div role="alert" className="form-error">{error}</div>}
       <div className="training-save"><Button type="submit" disabled={busy || !dirty}>{busy ? 'Guardando…' : 'Guardar entrenamiento'}</Button>

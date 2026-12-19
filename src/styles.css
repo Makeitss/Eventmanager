@@ -850,3 +850,4 @@ body { font-size: 14px; }
 
 /* Ejemplo que Respi aprendió de una conversación real */
 .training-learned { display: block; font-size: 11px; font-style: normal; color: var(--muted-foreground); margin-top: 2px; }
+.training-note { color: var(--muted-foreground); font-size: 13px; line-height: 1.5; }.training-extra summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 13px; }.training-extra[open] summary { margin-bottom: 6px; }

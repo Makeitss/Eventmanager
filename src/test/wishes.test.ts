@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { forCustomer, isUsed, kindOf, kindsAsked, quote, quoteProblem, withoutBattery, type Product } from '@/lib/inventory';
 import { figures } from '@/lib/ai';
-import { compose, ignores, modelsIn, repeats, unknownModels, usedAsNew, wishOf, wishText, type Line } from '@/lib/wishes';
+import { compose, faq, ignores, modelsIn, repeats, unknownModels, usedAsNew, wishOf, wishText, type Line } from '@/lib/wishes';
 
 const row = (name: string, price: number, i: number): Product => ({ id: `p${i}`, name, category: '', price, otherPrices: '', available: true, stock: 2, details: '' });
 const raw = ([
@@ -112,7 +112,7 @@ describe('entiende qué pidió', () => {
   });
   it('un servidor para 80 usuarios no es un celular', () => {
     const w = wishOf([c('Estoy buscando un Samsung'), r('¿Fotos?'), c('Quisiera cotizar un servidor'), r('¿Para qué?'), c('Tengo una compañía donde operamos 80 Usuarios')], stock);
-    expect(say([c('Quisiera cotizar un servidor')])).toMatch(/para qué lo necesitas/); expect(w.outside).toBe('servidor'); expect(w.company).toBe(true); expect(w.picks).toEqual([]);
+    expect(say([c('Quisiera cotizar un servidor')])).toMatch(/Para qué lo van a usar/); expect(w.outside).toBe('servidor'); expect(w.company).toBe(true); expect(w.picks).toEqual([]);
   });
   it('«cables de acero» no es pedir un accesorio, y responde por todo lo que nombró', () => {
     const w = wishOf([c('estoy buscando una tablet para el trabajo'), r('¿Para qué trabajo?'), c('para la planificación de cables de acero')], stock);
@@ -120,6 +120,27 @@ describe('entiende qué pidió', () => {
     const two = wishOf([c('Hola quiero un iphone duo de 100 TB'), c('Y QUIERO EL PLAY STATION 6')], stock);
     expect(two.also).toEqual(['iPhone Duo de 100 TB: NO APARECE tal cual', 'PlayStation 6: NO APARECE tal cual']); expect(wishText(two)).toContain('respóndele por todos');
     expect(say([c('quiero un iphone duo de 100 TB y el play station 6')])).toMatch(/^Sobre el iPhone Duo de 100 TB y el PlayStation 6, te los confirmo aparte/);
+  });
+  it('S26 no está: muestra el S25, y si agrega la capacidad lo confirma una persona', () => {
+    const first = wishOf([c('Hola quiero un samsung s26')], stock); expect(first.picks[0]!.name).toMatch(/S25/);
+    expect(wishOf([c('Hola quiero un samsung s26'), r('Sobre el Samsung S26, te lo confirmo aparte. Te muestro el Samsung S25 FE.'), c('De 256gb')], stock).insists).toBe(true);
+  });
+  it('reconoce «S25» sin la marca, varios equipos a la vez y el que el cliente ya tiene', () => {
+    expect(wishOf([c('buenas, precio del s25 fe')], stock).picks[0]!.name).toMatch(/S25 FE/);
+    const two = wishOf([c('tienen el iphone 17 y el 18 pro max?')], stock); expect(two.picks.some((p) => /17/.test(p.name)) && two.picks.some((p) => /18 Pro Max/.test(p.name))).toBe(true);
+    expect(wishOf([c('tengo un iphone 11 y quiero cambiarlo por el 17')], stock).model?.num).toBe('17');
+    expect(wishOf([c('audífonos para el iphone')], stock).picks.every((p) => !/iPhone/.test(p.name))).toBe(true);
+    expect(wishOf([c('Pasto a las 10')], stock).model).toBeNull();
+  });
+  it('con el equipo claro, responde color, garantía y descuento sin volver a preguntar cuál', () => {
+    const ask = (q: string) => say([c('iphone 17'), r('Te puedo ofrecer el iPhone 17 de 256GB.'), c(q)]);
+    expect(ask('qué color tiene?')).toMatch(/^El iPhone 17.* está en azul/); expect(ask('me das descuento?')).toMatch(/pensado invertir en el iPhone 17/);
+    expect(wishOf([c('el 18 pro y el iphone 17, precio')], stock).also).toHaveLength(2);
+  });
+  it('dirección, horario y pagos salen de los datos del negocio', () => {
+    const b = 'DATOS DEL NEGOCIO:\nDirección: Calle 1 #2-3, Bogotá.\nHorario de la tienda: lunes a sábado, de 9:00 a. m. a 7:00 p. m. El horario de domingos lo confirma un asesor.\nFormas de pago: Nequi y tarjetas. Efectivo solo en la tienda.';
+    expect(faq('¿dónde quedan?', b)).toBe('Estamos en Calle 1 #2-3, Bogotá. Atendemos lunes a sábado, de 9:00 a. m. a 7:00 p. m. ¿Te gustaría venir a ver algún equipo en especial?');
+    expect(faq('qué medios de pago reciben', b)).toContain('Recibimos Nequi y tarjetas.'); expect(faq('¿hacen envíos?', b)).toBe(''); expect(faq('dónde quedan', '')).toBe('');
   });
   it('precio y confianza: atiende la duda sin afirmar datos', () => {
     expect(say([c('quiero un samsung'), r('El A57 por $1.210.000.'), c('está muy caro')])).toMatch(/presupuesto tienes en mente/);

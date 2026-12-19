@@ -21,6 +21,8 @@ const RECENT = 30 * 60; // Los chats viejos no reciben borradores al encender la
 const RECENT_ALONE = 12 * 3600;
 /** Un chat de Respi con borrador que no salió en este tiempo está atascado: pasa a una persona. */
 const STUCK = 6 * 60_000;
+/** Si la IA sigue sin responder y el código tampoco sabe qué contestar, el cliente no espera más que esto: pasa a una persona. */
+const GIVE_UP = 4 * 60_000;
 const LATE = 15 * 60_000; // Un envío que se atrasó tanto ya no sale solo.
 /**
  * El puente espera la respuesta de cada pulso hasta 120 s y después corta: lo que no terminó se pierde y el siguiente pulso
@@ -30,7 +32,7 @@ export const PULSE_BUDGET = 85_000;
 /** Para empezar un borrador hace falta tiempo para la respuesta y su segunda lectura; si no alcanza, sigue en el próximo pulso. */
 const DRAFT_NEEDS = 35_000;
 /** Un chat que falló se deja a un lado un rato para que no frene a los demás de la línea. */
-const COOL_DOWN = 45_000;
+const COOL_DOWN = 20_000;
 const failed = new Map<string, number>();
 const tries = new Map<string, number>();
 export const coolingDown = (key: string, now: number) => { const at = failed.get(key); return at !== undefined && now - at < COOL_DOWN; };
@@ -179,7 +181,7 @@ async function draftWaiting(db: Client, ctx: Ctx, countdown: number | null, busi
       failed.set(`${id}:${latest}`, Date.now()); const times = (tries.get(`${id}:${latest}`) ?? 0) + 1; tries.set(`${id}:${latest}`, times);
       console.error(`[ia] Sin borrador automático: ${error instanceof Error ? error.message : 'error'}`);
       // Sola, si sigue sin poder responder y el cliente ya esperó demasiado, el chat pasa a una persona.
-      if (isAlone(ctx, chat.assigned_to) && waited > LATE && (times > 1 || waited < RECENT * 1000)) {
+      if (isAlone(ctx, chat.assigned_to) && waited > GIVE_UP && (times > 1 || waited < RECENT * 1000)) {
         try { await handOff(db, chat, ctx.solo, ctx.handoffTo, { motivo: 'Respi no pudo responder a tiempo.', borrador: '', caso: 'sistema' }); }
         catch (e) { console.error(`[ia] No se pudo pasar el chat: ${e instanceof Error ? e.message : 'error'}`); }
       }

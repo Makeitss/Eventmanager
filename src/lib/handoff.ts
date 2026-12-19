@@ -121,7 +121,7 @@ export const SIGNALS: [CaseKey, RegExp][] = [
   ['factura', /no me (?:lleg[oó]|enviaron|mandaron) la factura|la factura (?:sali[oó]|est[aá]|vino) mal/i],
   ['bot', /(?:eres|es|sos|habl(?:o|ando) con|me responde|me contesta|me escribe) (?:un |una |el |la )?(?:bot|robot|chatbot|m[aá]quina|ia\b|inteligencia artificial|contestadora|programa)|\bchatbot\b|(?:esto )?es autom[aá]tico|respuesta autom[aá]tica|eres (?:real|humano|humana|una persona)|estoy hablando con (?:una persona|alguien real|un humano)|me respondi[oó] un robot/i],
   ['gerente', /(?:hablar|comunicarme|comun[ií]came) con (?:el|la) (?:due[ñn][oa]|gerente|jefe|jefa|encargad[oa]|administrador[a]?)/i],
-  ['persona', /hablar con (?:alguien|una persona|un humano|un asesor|una asesora|un vendedor|una vendedora)|me atiend(?:e|a) (?:una persona|alguien|un humano)|con una persona real|quiero (?:un asesor|una asesora)/i],
+  ['persona', /(?:hablar|comunicar(?:me|se|nos)?|comun[ií]c(?:ame|arme|a)|contactar(?:me)?|chatear|escribir(?:le)?|pas(?:ar|a|as)me) con (?:alguien|alg[uú]n|una? |el |la |los )?\s*(?:persona|humano|asesor|asesora|vendedor|vendedora|encargad|alguien)|hablar con alguien|me atiend(?:e|a) (?:una persona|alguien|un humano|un asesor)|con una persona real|(?:quiero|necesito|p[aá]same|deme|dame|busco) (?:a |con )?(?:un|una|el|al) (?:asesor|asesora|persona real|humano)|^\s*(?:un )?asesora?[\s.!,]*(?:por favor)?\s*$/im],
   ['llamada', /ll[aá]m(?:ame|enme|eme)\b|me (?:puedes|puede|pueden|podr[ií]as) llamar|me llaman\b|te dejo mi (?:n[uú]mero|cel)/i],
   ['no_escribe', /no puedo escribir|por escrito no|no s[eé] escribir/i],
   ['no_entendido', /no me entiendes|no me est[aá]s entendiendo|eso no (?:fue|es) lo que pregunt|ya te (?:lo )?dije/i],
@@ -130,7 +130,7 @@ export const SIGNALS: [CaseKey, RegExp][] = [
   ['separar', /sep[aá]r(?:a|e)(?:me)?(?:lo|la)\b|separ(?:arlo|arla|ármelo|ármela)|me (?:lo|la) (?:separas|separan|apartas|apartan|puedes separar|puedes apartar)|no (?:lo|la) vendas|ap[aá]rt(?:a|e)(?:me)?(?:lo|la)\b/i],
   ['factura_datos', /a nombre de qui[eé]n (?:sale |va )?la factura|qu[eé] datos (?:necesitas|necesitan|ocupas) para (?:la factura|facturar)/i],
   ['visita', /\b(?:voy|paso|pasar[eé]|ir[eé]) (?:hoy|ma[ñn]ana|ahorita|para all[aá]|en un rato|esta tarde|el (?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo))|(?:hoy|ma[ñn]ana|ahorita|esta tarde) (?:paso|voy|me paso|caigo)\b|\bya voy\b|voy saliendo|ag[eé]nd(?:a|e)me|ag[eé]ndame|puedo ir (?:hoy|ma[ñn]ana|el)/i],
-  ['elige', /me (?:lo |la )?llevo\b|\blo compro\b|\bla compro\b|(?:ese|esa) me sirve|me quedo con (?:el|la|ese|esa)/i],
+  ['elige', /quiero comprar(?:lo|la)\b|c[oó]mo (?:hago para |puedo |lo |la )(?:compr|adquir)|me (?:lo |la )?llevo\b|\blo compro\b|\bla compro\b|(?:ese|esa) me sirve|me quedo con (?:el|la|ese|esa)/i],
 ];
 /** El primer caso que el cliente dejó claro en lo que acaba de escribir. */
 export const signalOf = (text: string): CaseKey | null => SIGNALS.find(([, rx]) => rx.test(text))?.[0] ?? null;
@@ -185,8 +185,10 @@ export function acceptPick(key: CaseKey | null, p: Pick): CaseKey | null {
 
 // Lo que escribe el código cuando ningún texto de la IA pasó los controles: no afirma nada y mantiene viva la venta.
 export const KEEP_GOING = 'Cuéntame un poco más para recomendarte bien:';
+/** Cuando no se sabe ni de qué producto habla: no se le pregunta por un presupuesto que no viene al caso. */
+export const UNCLEAR = 'Quiero ayudarte bien. ¿Me cuentas con un poco más de detalle qué necesitas?';
 /** El último mensaje del negocio ya fue uno de estos: si vuelve a pasar, ahí sí hace falta una persona. */
-export const wasFallback = (lastOut: string) => lastOut.startsWith(KEEP_GOING) || lastOut.includes('Déjame confirmarlo bien para no darte un dato equivocado');
+export const wasFallback = (lastOut: string) => lastOut.startsWith(KEEP_GOING) || lastOut.includes(UNCLEAR) || lastOut.includes('Déjame confirmarlo bien para no darte un dato equivocado');
 /** Una respuesta segura: los productos que sí hay (sin precio ni características) o la pregunta de qué necesita. */
 export function keepGoing(names: string[], knowsNeed: boolean, brand?: string) {
   if (names.length === 1) return `${KEEP_GOING} tengo el ${names[0]}. ¿Quieres que te cuente de él, o qué es lo que más te importa en el equipo?`;

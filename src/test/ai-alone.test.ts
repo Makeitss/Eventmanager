@@ -24,7 +24,7 @@ describe('Respi atiende sola', () => {
       ['No me respondieron malparidos', 'insultos'], ['esto es una estafa', 'estafa'], ['los voy a denunciar en la SIC', 'denuncia'], ['hablo con mi abogado', 'legal'],
       ['es la tercera vez que pregunto', 'molesto'], ['el celular no prende', 'falla'], ['quiero hacer valer la garantía', 'garantia'], ['quiero la devolución', 'devolucion'],
       ['me llegó otro color', 'equivocado'], ['me cobraron de más', 'cobro'], ['no me ha llegado el pedido', 'pedido'], ['¿eres un bot?', 'bot'], ['¿esto es automático?', 'bot'],
-      ['quiero hablar con el gerente', 'gerente'], ['quiero hablar con una persona', 'persona'], ['llámame por favor', 'llamada'], ['no puedo escribir', 'no_escribe'],
+      ['quiero hablar con el gerente', 'gerente'], ['quiero hablar con una persona', 'persona'], ['Gracias quiero comunicarme con un asesor', 'persona'], ['necesito un asesor', 'persona'], ['asesor', 'persona'], ['me puede comunicar con alguien', 'persona'], ['llámame por favor', 'llamada'], ['no puedo escribir', 'no_escribe'],
       ['no me entiendes', 'no_entendido'], ['¿a qué cuenta consigno?', 'pagar'], ['ya te transferí', 'comprobante'],
       ['sepáramelo', 'separar'], ['¿me lo puedes separar?', 'separar'], ['voy hoy a la tienda', 'visita'], ['mañana paso', 'visita'], ['me llevo el de 256 negro', 'elige'],
       ['¿a nombre de quién sale la factura?', 'factura_datos'],

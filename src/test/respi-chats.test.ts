@@ -44,7 +44,7 @@ describe('Respi sola contesta lo que le piden', () => {
   it('si la IA se libera en unos segundos, la espera y contesta ella', async () => {
     let n = 0; const ok = JSON.stringify({ reply: 'Claro, el iPhone 17 de 256 GB está por [P1]. ¿Te gusta?', intent: 'interesado', handoff: 'ninguno', reason: '', next_step: '', missing: [] });
     vi.stubGlobal('fetch', async (_: string, init: { body: string }) => (++n <= 2 ? new Response('', { status: 429, headers: { 'retry-after': '1' } }) : Response.json({ choices: [{ message: { content: init.body.includes('"required":["invented"]') ? '{"invented":[]}' : ok } }] })));
-    const x = await run([c('hola'), r('¿Qué buscas?'), c('iphone 17')]);
+    const x = await run([c('hola'), r('¿Qué buscas?'), c('iphone 17, qué tal la batería?')]);
     expect(x.reply).toContain('$3.310.000'); expect(x.byCode).toBeUndefined();
   });
   it('si la pregunta no es de producto y la IA no responde, no inventa: se reintenta', async () => {
@@ -57,22 +57,71 @@ describe('Respi sola contesta lo que le piden', () => {
   });
   it('el texto interno no le llega al cliente', async () => {
     ai(['[P1]: el sistema la cambia por el valor exacto. iPhone 18 Pro Max de 1 TB en azul. ¿Te gusta?']);
-    const x = await run([c('iphone 18 pro max'), r('Está en azul y negro.'), c('Azul que precio')]);
-    expect(x.reply).not.toMatch(/sistema/); expect(x.reply).toContain('$7.310.000');
+    const x = await run([c('iphone 18 pro max'), r('Está en azul y negro.'), c('y qué tal es la batería?')]);
+    expect(x.reply).not.toMatch(/sistema/);
   });
   it('no vuelve a saludar y saluda bien la primera vez', async () => {
     ai(['Hola Ana, gracias por escribir. El **iPhone 17** de 256 GB está en azul por [P1]. ¿Te gusta?']);
-    expect((await run([c('hola'), r('Hola, ¿qué buscas?'), c('iphone 17')], 'Ana')).reply).toBe('El iPhone 17 de 256 GB está en azul por $3.310.000. ¿Te gusta?');
+    expect((await run([c('hola'), r('Hola, ¿qué buscas?'), c('iphone 17, qué tal la batería?')], 'Ana')).reply).toBe('El iPhone 17 de 256 GB está en azul por $3.310.000. ¿Te gusta?');
   });
   it('si insiste en algo que no está en la lista, pasa a una persona sin gastar la IA', async () => {
     ai(['x']);
     const x = await run([c('iphone 18 pro lo tienes?'), r('Tenemos el iPhone 18 Pro Max en azul.'), c('Estoy buscando es 18 pro')]);
     expect(x.needsHuman).toBe(true); expect(x.caseKey).toBe('especial'); expect(calls).toHaveLength(0);
   });
+  it('lo sencillo sale al instante, sin gastar la IA', async () => {
+    ai(['x']);
+    expect((await run([c('Hola'), c('Buenas tardes'), c('Cómo estás')])).reply).toMatch(/^Hola, buen[oa]s \w+\. Te comunicas con ALVAGARA y estamos encantados/);
+    expect((await run([c('hola'), r('¿Qué buscas?'), c('cuánto vale el iphone 17')])).reply).toContain('$3.310.000');
+    expect((await run([c('iphone 18 pro max'), r('Te muestro el iPhone 18 Pro Max de 1 TB en azul y negro y el Samsung S25 FE.'), c('Azul, qué precio tiene?')])).reply).toContain('iPhone 18 Pro Max de 1TB eSIM en azul por $7.310.000');
+    expect(calls).toHaveLength(0);
+  });
+  it('pide un asesor: pasa a una persona; y nunca le devuelve sus propias frases', async () => {
+    ai(['Te comunicas con ALVAGARA. Gracias quiero saber algo de ustedes hoy [adjunto]. ¿Qué te interesa?']);
+    expect((await run([c('hola'), r('Hola, ¿qué buscas?'), c('Gracias quiero comunicarme con un asesor'), c('[adjunto]')])).caseKey).toBe('persona');
+    const x = await run([c('hola'), r('Hola, ¿qué buscas?'), c('Gracias quiero saber algo de ustedes hoy'), c('[adjunto]')]);
+    expect(x.reply).not.toMatch(/adjunto|quiero saber algo/); expect(x.reply).not.toMatch(/presupuesto/); expect(calls.at(-1)!.user.split('RESPONDE AHORA')[1]).not.toContain('adjunto');
+    expect((await run([c('hola'), r('Hola, ¿qué buscas?'), c('No entiendo')])).reply).toMatch(/^Disculpa, no me expliqué bien/);
+  });
+  it('si NVIDIA rechaza el formato estricto, lo pide en palabras', async () => {
+    delete process.env['GROQ_API_KEY']; process.env['NVIDIA_API_KEY'] = 'prueba'; let strict = 0, loose = 0;
+    vi.stubGlobal('fetch', async (_: string, init: { body: string }) => { if (init.body.includes('response_format')) { strict++; return new Response('', { status: 400 }); } loose++; return Response.json({ choices: [{ message: { content: init.body.includes('"invented\\"') ? '{"invented":[]}' : `<think>{x}</think>${JSON.stringify({ reply: 'Claro, te cuento. ¿Qué te importa más del equipo?', intent: 'interesado', handoff: 'ninguno', reason: '', next_step: '', missing: [] })}` } }] }); });
+    const x = await run([c('hola'), r('¿Qué buscas?'), c('iphone 17, qué tal la batería?')]); delete process.env['NVIDIA_API_KEY'];
+    expect(strict).toBeGreaterThan(0); expect(loose).toBeGreaterThan(0); expect(x.reply).toContain('te cuento');
+  });
   it('un servidor: una pregunta y después una persona', async () => {
-    ai(['Claro, con gusto. ¿Para qué lo necesitas y para cuándo?']);
-    expect((await run([c('Quisiera cotizar un servidor')])).needsHuman).toBe(false); expect(calls[0]!.system).toContain('No es un producto de la lista');
+    ai(['x']);
+    const s = await run([c('Quisiera cotizar un servidor')]); expect(s.needsHuman).toBe(false); expect(s.reply).toMatch(/Para qué lo van a usar/); expect(calls).toHaveLength(0);
     expect((await run([c('Quisiera cotizar un servidor'), r('¿Para qué lo necesitas?'), c('Para una compañía con 80 usuarios')])).caseKey).toBe('empresa');
+  });
+  it('asesora sobre un equipo que no está y solo pasa el chat cuando piden su precio', async () => {
+    ai([null]);
+    const talk = [c('Hola quiero un samsung s26')];
+    const one = await run(talk); expect(one.needsHuman).toBe(false); expect(one.reply).toMatch(/S25 FE.*te confirme el precio del Samsung S26, o te asesoro/);
+    talk.push(r(one.reply), c('qué tal la cámara?'));
+    const two = await run(talk); expect(two.needsHuman).toBe(false); expect(two.reply).toMatch(/sensor.*lo más parecido al Samsung S26/); expect(two.reply).not.toMatch(/no (?:hay|tenemos)/);
+    talk.push(r(two.reply), c('y cuánto vale el s26?'));
+    const three = await run(talk); expect(three.needsHuman).toBe(true); expect(three.caseKey).toBe('especial'); expect(three.reason).toContain('S26');
+    expect((await run([...talk.slice(0, 2), c('sí, por favor')])).caseKey).toBe('especial');
+    expect((await run([c('precio del iphone 18 pro')])).caseKey).toBe('especial');
+    expect((await run([c('cuánto vale el iphone 17')])).needsHuman).toBe(false);
+  });
+  it('con la IA caída, pedir un asesor o querer comprar pasa el chat de una vez', async () => {
+    ai([null]);
+    for (const [q, key] of [['quiero comunicarme con un asesor', 'persona'], ['me gusta, cómo hago para comprarlo?', 'elige']] as const) expect((await run([c('iphone 17'), r('Te puedo ofrecer el iPhone 17.'), c(q)])).caseKey).toBe(key);
+  });
+  it('asesora un dron y pasa el chat cuando quiere el precio', async () => {
+    ai([null]);
+    const talk = [c('Estoy buscando un dron')]; const one = await run(talk); expect(one.reply).toMatch(/topografía.*\?/);
+    talk.push(r(one.reply), c('Para analizar topografia')); const two = await run(talk); expect(two.needsHuman).toBe(false); expect(two.reply).toMatch(/te confirme precio y disponibilidad/);
+    talk.push(r(two.reply), c('si')); expect((await run(talk)).caseKey).toBe('especial');
+  });
+  it('con la IA caída también asesora: dudas técnicas, objeciones y cortesía', async () => {
+    ai([null]);
+    const say = async (...t: string[]) => (await run([c('hola'), r('Hola, ¿qué buscas?'), ...t.map(c)])).reply;
+    expect(await say('cuánta ram necesito?')).toMatch(/4 GB es básico/); expect(await say('quiero un celular para buenas fotos')).toMatch(/sensor.*Una buena opción para ti es el/);
+    expect(await say('lo voy a pensar')).toMatch(/tómate tu tiempo/); expect(await say('muchas gracias')).toMatch(/Con mucho gusto/); expect(await say('iphone o android?')).toMatch(/parejo/);
+    expect(await say('me robaron el celular, necesito uno')).toMatch(/lo siento|te recomiendo|te puedo mostrar/);
   });
   it('le pasa a la IA todo lo que escribió, y un texto que cabe en el cupo por minuto', async () => {
     ai(['Claro. ¿Cuál prefieres?']);

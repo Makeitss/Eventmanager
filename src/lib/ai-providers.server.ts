@@ -49,11 +49,11 @@ export interface Ask<T> { system: string; user: string; schema: object; shape: z
 export interface Answer<T> { data: T; model: string; tokensIn: number; tokensOut: number }
 
 /** Lo más que se espera a que se libere un modelo: la respuesta a un cliente igual sale con 30 a 90 segundos de demora. */
-const PATIENCE = 25_000;
+const PATIENCE = 10_000;
 export async function ask<T>(keys: Keys, first: string, q: Ask<T>): Promise<Answer<T>> {
   try { return await askOnce(keys, first, q); } catch (error) {
     const wait = error instanceof Busy ? error.until - Date.now() : Infinity;
-    if (!q.patient || wait > PATIENCE || timeLeft(keys) - wait < 25_000) throw error;
+    if (!q.patient || wait > PATIENCE || timeLeft(keys) - wait < 20_000) throw error;
     await new Promise((r) => setTimeout(r, Math.max(0, wait) + 300));
     return askOnce(keys, first, q);
   }
@@ -77,14 +77,19 @@ async function askOnce<T>(keys: Keys, first: string, q: Ask<T>): Promise<Answer<
     let r: Response;
     let body: unknown;
     try {
-      r = await fetch(`${BASE[provider]}/chat/completions`, {
-        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(Math.min(provider === 'groq' || keys.deadline ? 20_000 : 45_000, left - 1_000)),
-        body: JSON.stringify({
+      const call = (body: object) => fetch(`${BASE[provider]}/chat/completions`, {
+        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(Math.min(provider === 'groq' || keys.deadline ? 15_000 : 45_000, left - 1_000)),
+      });
+      r = await call({
           model, temperature: q.temperature ?? 0.4, messages: [{ role: 'system', content: q.system }, { role: 'user', content: q.user }],
           response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: q.schema } },
-          ...(provider === 'nvidia' ? { max_tokens: q.maxTokens, chat_template_kwargs: { enable_thinking: false } } : { max_completion_tokens: q.maxTokens, ...(model.startsWith('openai/') ? { reasoning_effort: 'low' } : model.startsWith('qwen/') ? { reasoning_effort: 'none' } : {}) }),
-        }),
+          ...(provider === 'nvidia' ? { max_tokens: Math.max(q.maxTokens, 1600), chat_template_kwargs: { enable_thinking: false } } : { max_completion_tokens: q.maxTokens, ...(model.startsWith('openai/') ? { reasoning_effort: 'low' } : model.startsWith('qwen/') ? { reasoning_effort: 'none' } : {}) }),
       });
+      // NVIDIA rechaza (400) el formato estricto en algunos modelos: se pide lo mismo en palabras. Lo que devuelva se valida igual.
+      if (r.status === 400 && provider === 'nvidia') {
+        await r.body?.cancel();
+        r = await call({ model, temperature: q.temperature ?? 0.4, max_tokens: 3000, messages: [{ role: 'system', content: `${q.system}\n\nDevuelve SOLO un objeto JSON válido, sin texto antes ni después, que cumpla este esquema:\n${JSON.stringify(q.schema)}` }, { role: 'user', content: q.user }] });
+      }
       // Del error solo se usa el código: el cuerpo puede repetir el mensaje del cliente.
       if (r.ok) body = await r.json(); else await r.body?.cancel();
     } catch { rest(60, 'sin respuesta'); continue; }
@@ -93,7 +98,7 @@ async function askOnce<T>(keys: Keys, first: string, q: Ask<T>): Promise<Answer<
     if (r.status === 413) { problems.add('texto demasiado largo'); log.push(`${model.split('/')[1]}: texto demasiado largo`); continue; }
     if (!r.ok) { rest(r.status >= 500 ? 60 : 5, `error ${r.status}`); continue; }
     const raw = completion.safeParse(body);
-    const text = raw.success ? raw.data.choices[0]!.message.content ?? '' : '';
+    const text = (raw.success ? raw.data.choices[0]!.message.content ?? '' : '').replace(/<think>[^]*?<\/think>/g, '');
     try {
       const data = q.shape.parse(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)));
       return { data, model, tokensIn: raw.data?.usage?.prompt_tokens ?? 0, tokensOut: raw.data?.usage?.completion_tokens ?? 0 };
