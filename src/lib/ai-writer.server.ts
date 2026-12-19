@@ -83,7 +83,7 @@ const HANDOFFS = ['ninguno', ...CASE_KEYS.filter((k) => k !== 'sistema')] as [st
 const INTENTS = ['explorando', 'comparando', 'interesado', 'listo_para_comprar', 'posventa', 'reclamacion', 'problema'] as const;
 const aloneAnswer = z.object({ foreign: z.string().default(''), reply: z.string(), intent: z.enum(INTENTS), handoff: z.enum(HANDOFFS), reason: z.string(), next_step: z.string(), missing: z.array(z.string()) });
 const ALONE_SCHEMA = { type: 'object', additionalProperties: false, required: ['foreign', 'reply', 'intent', 'handoff', 'reason', 'next_step', 'missing'], properties: {
-  foreign: { type: 'string', description: 'Solo si pide algo que una tienda de tecnología jamás vendería (comida, ropa, carros, mascotas…): qué es, con sus palabras. Un equipo o accesorio de tecnología que no esté en INVENTARIO NO cuenta. Ante la duda, vacío' },
+  foreign: { type: 'string', description: 'Solo si pide algo que una tienda de tecnología jamás vendería (comida, ropa, carros…) o habla de un tema ajeno a la tienda: qué es, con sus palabras. Un equipo o accesorio de tecnología que no esté en INVENTARIO NO cuenta. Ante la duda, vacío' },
   reply: { type: 'string', description: 'Mensaje para el cliente, listo para enviar. Los precios solo con su etiqueta, por ejemplo [P1]. Nunca vacío' },
   intent: { type: 'string', enum: [...INTENTS], description: 'En qué está el cliente ahora. Un reclamo nunca es una oportunidad de venta' },
   handoff: { type: 'string', enum: [...HANDOFFS], description: '"ninguno" si sigues tú. Si no, el caso exacto de la sección PASAR EL CHAT' },
@@ -308,7 +308,7 @@ async function writeDraft(db: Client, org: string, advisorId: string | null, tur
   const done = (result: Reply): Written => ({ result, model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started });
   // Pidió algo que no tiene nada que ver con la tienda: el borrador lo dice, salvo que el asesor pida otra cosa.
   const foreign = asked || sensitive || signalOf(fresh) || history.at(-1)?.out ? null : foreignIn(fresh, turns.filter((x) => x.out).at(-1)?.body ?? '');
-  if (foreign && !foreign.mixed) return done({ reply: foreignReply({ name: customer?.name ?? '', greet: turns.some((x) => x.out) ? null : dayPart(), talking: wish.picks.length > 0, sent: turns.filter((x) => x.out).slice(-4).map((x) => x.body) }), silent: false, needsHuman: false, reason: '', nextStep: '', missing: [], sources: [] });
+  if (foreign && !foreign.mixed) return done({ reply: foreignReply({ name: customer?.name ?? '', greet: turns.some((x) => x.out) ? null : dayPart(), talking: wish.picks.length > 0, topic: !!foreign.topic, sent: turns.filter((x) => x.out).slice(-4).map((x) => x.body) }), silent: false, needsHuman: false, reason: '', nextStep: '', missing: [], sources: [] });
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0 && timeLeft(keys) < 25_000) break; // Sin tiempo para otro intento: sigue con lo que tiene.
     const a = await ask(keys, model, { system: system + correction, user, schema: SCHEMA, shape: answer, maxTokens: 1200 });
@@ -490,7 +490,7 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   const research_ = found ? `\n\nINVESTIGACIÓN EN INTERNET (fichas y reseñas sobre ${need}; sirven para explicar qué equipo le conviene y por qué, nunca para precios, existencias, garantías ni envíos):\n${found}` : '';
   // Pide algo que no tiene nada que ver con la tienda: se le dice de una vez. Un insulto, un reclamo o pedir una persona mandan primero.
   const foreign = signalOf(fresh) || history.at(-1)?.out ? null : foreignIn(fresh, lastOut);
-  const notOurs = () => foreignReply({ name: customer?.name || nameSaid(fresh), greet, talking: turns.some((x) => x.out) && wish.picks.length > 0, sent });
+  const notOurs = () => foreignReply({ name: customer?.name || nameSaid(fresh), greet, talking: turns.some((x) => x.out) && wish.picks.length > 0, sent, topic: !!foreign?.topic });
   // Pide el precio de algo que no está en la lista: lo confirma una persona. Sin gastar la IA.
   const person: CaseKey | null = forced || history.at(-1)?.out || !needsPrice(wish, turns) ? null : wish.outside && wish.company ? 'empresa' : 'especial';
   const system = `${fixed}\n\n${facts}${research_}\n\n${stateText(saleState(turns, customer, products, Date.now(), wish), wish)}\n\n${guide}`

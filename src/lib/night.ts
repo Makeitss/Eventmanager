@@ -4,7 +4,7 @@ import type { Config } from './analysis/rules';
 import { figures, inventedNumbers, unsupported } from './ai';
 import { ASKS_ADVICE, compose, faq, ignores, LEAKS, LOST, ONLY_HELLO, PRICE_ASK, repeats, toneOf, unknownModels, YES, type Wish } from './wishes';
 import { signalOf } from './handoff';
-import { foreignIn } from './foreign';
+import { foreignIn, foreignReply } from './foreign';
 import { DENIES, withoutBattery, type Product } from './inventory';
 
 /** Respuestas por cliente en cada cierre. Después calla hasta que abra la tienda. */
@@ -62,7 +62,7 @@ export const nightMessage = (n: Night) => tidy(plainMessage(n));
 function plainMessage(n: Night): string {
   const hello = helloOf(n);
   if (signalOf(n.fresh) === 'bot') return `${hello}Sí, esta es una respuesta automática porque estamos fuera de horario laboral. Cuéntame qué necesitas y una persona del equipo lo revisa ${n.when}.`;
-  if (notOurs(n.fresh)) return `${hello}${n.sent ? '' : 'En este momento estamos fuera de horario laboral. '}En ALVAGARA no manejamos ese tipo de productos: somos una tienda de tecnología. Si necesitas un celular, un computador o un accesorio, cuéntame y lo dejamos anotado para ${n.when}.`;
+  if (notOurs(n.fresh)) return alienMessage(n, []);
   if (n.sent === 0) return onlyHello(n.fresh)
     ? `${hello}En este momento estamos fuera de horario laboral, pero te puedo ir asesorando y dejar lista tu solicitud para ${n.when}, cuando abramos. Cuéntame, ¿qué estás buscando?`
     : `${hello}En este momento estamos fuera de horario laboral, pero ya recibimos tu solicitud y quedamos pendientes para atenderte ${n.when}, cuando abramos. ¿Quieres agregar algún detalle?`;
@@ -70,6 +70,8 @@ function plainMessage(n: Night): string {
   return n.sent === 1 ? `Listo, tu solicitud queda anotada. Quedamos pendientes para atenderte ${n.when}. ¿Quieres agregar algún detalle?` : `Perfecto, también queda anotado. Quedamos pendientes ${n.when}.`;
 }
 const helloOf = (n: Night) => (n.known ? '' : `Hola${n.name ? `, ${n.name}` : ''}, ${n.greet}. Te comunicas con ALVAGARA. `);
+/** Pidió algo que no es de la tienda. No queda anotado. `talking`: ya hablaban de un equipo. */
+export const alienMessage = (n: Night, sent: string[], talking = false) => tidy(`${helloOf(n)}${foreignReply({ name: '', greet: null, talking, sent, topic: !!foreignIn(n.fresh)?.topic })}${n.sent ? '' : ` Ahora estamos fuera de horario laboral y abrimos ${n.when}, pero te puedo ir asesorando.`}`);
 /** En la primera respuesta del cierre, antes de asesorar: que sepa que está cerrado y cuándo abren. */
 export const opening = (n: Night) => `${helloOf(n)}${n.sent ? '' : `Ahora estamos fuera de horario laboral y abrimos ${n.when}, pero te puedo ir asesorando. `}`;
 

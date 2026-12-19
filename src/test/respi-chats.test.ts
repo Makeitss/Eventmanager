@@ -112,7 +112,7 @@ describe('Respi sola contesta lo que le piden', () => {
   });
   it('algo que no tiene nada que ver con la tienda: lo dice y no pasa el chat', async () => {
     ai(['x']); const talk = [c('hola'), r('Hola, buenas tardes. ¿Qué producto estás buscando y para qué lo necesitas?'), c('quiero una hamburguesa triple carne')];
-    const x = await run(talk); expect(x.reply).toMatch(/^En ALVAGARA no manejamos ese tipo de productos: somos una tienda de tecnología/); expect(x.needsHuman).toBe(false);
+    const x = await run(talk); expect(x.reply).toMatch(/^Disculpa, creo que hay una confusión\. ALVAGARA es una empresa de tecnología y no nos enfocamos en ese tipo de productos/); expect(x.needsHuman).toBe(false);
     // Si insiste con lo mismo, tampoco gasta a una persona ni repite la frase.
     const y = await run([...talk, r(x.reply), c('quiero una hamburguesa triple carne')]); expect(y.needsHuman).toBe(false); expect(y.reply).not.toBe(x.reply); expect(calls).toHaveLength(0);
     const both = await run([c('hola'), r('¿Qué buscas?'), c('una hamburguesa y cuánto vale el iphone 17')]); expect(both.reply).toContain('$3.310.000'); expect(both.reply).toMatch(/solo vendemos tecnología\.$/);
@@ -120,8 +120,8 @@ describe('Respi sola contesta lo que le piden', () => {
   });
   it('lo ajeno que el código no conoce lo reconoce la IA; un equipo que falta, no', async () => {
     const say = (foreign: string) => vi.stubGlobal('fetch', async () => Response.json({ choices: [{ message: { content: JSON.stringify({ foreign, reply: 'Déjame confirmarlo.', intent: 'interesado', handoff: 'especial', reason: '', next_step: '', missing: [] }) } }] }));
-    say('tabla de surf'); expect((await run([c('hola'), r('¿Qué buscas?'), c('me interesa una tabla de surf')])).reply).toMatch(/no manejamos ese tipo/);
-    say('insta360'); expect((await run([c('hola'), r('¿Qué buscas?'), c('me interesa una cámara insta360')])).reply).not.toMatch(/no manejamos/);
+    say('tabla de surf'); expect((await run([c('hola'), r('¿Qué buscas?'), c('me interesa una tabla de surf')])).reply).toMatch(/no nos enfocamos en ese tipo/);
+    say('insta360'); expect((await run([c('hola'), r('¿Qué buscas?'), c('me interesa una cámara insta360')])).reply).not.toMatch(/no nos enfocamos/);
   });
   it('no pierde el equipo en el que ya quedaron, aunque no sea un celular', async () => {
     ai([null]); const inv: Product[] = ([['MacBook Pro M5 24/1TB 14', 7500000, 'Color: plateado.'], ['MacBook Air 15 pulgadas (M5) 16/512GB', 5300000, 'Colores: plateado, sky blue, starlight.'], ['MacBook Air 13 pulgadas (M5) 16/512GB', 4600000, 'Color: midnight.'], ['MSI Portátil Cyborg 15.6 pulgadas RTX 5050 16/512GB', 4000000, '']] as [string, number, string][]).map(([name, price, details], i) => ({ id: `m${i}`, name, category: '', price, otherPrices: '', available: true, stock: 2, details }));

@@ -33,12 +33,35 @@ const ABOUT_HIM = /\b(?:vendes|negocio|dedicas|trabajas|usar|usas|fotos|grabas|r
 /** Tecnología, aunque no esté en el inventario ni en la lista de tipos de producto. */
 const TECH = /\b(?:gamer|gaming|inteligentes?|smart|electric[oa]s?|electronic[oa]s?|digital(?:es)?|bluetooth|inalambric[oa]s?|usb|wifi|led|rgb|control remoto|robot|app|aplicacion|software|programa|licencia|internet|camaras?|televisor(?:es)?|tv|tele|monitor(?:es)?|pantallas?|teclados?|mouse|impresoras?|tinta|toner|dron(?:es)?|drones|servidor(?:es)?|routers?|modem|disco|ssd|memoria|sim|esim|chip|baterias?|power ?bank|proyector(?:es)?|microfonos?|audio|videojuegos?|juegos?|computo|tecnologia|repar\w*|arregl\w*|soporte|gafas|lentes|3d)\b/;
 
+// ---------- Errores de escritura: «coprar una hamburgesa» ----------
+const PLAIN_THINGS = THINGS.split('|').filter((w) => /^[a-z]{6,}$/.test(w));
+const ACTIONS = ['comprar', 'quiero', 'quisiera', 'necesito', 'buscando', 'venden', 'tienen', 'tienes'];
+/** Palabras correctas que se parecen a una de las de arriba: no se tocan. */
+const REAL = new Set('compra compras correo correos carrera quieres quiere necesita necesitas vende vendes tiene camaras camara camioneros pantalla pantallas cargar cargas consola manual medida medidas bodegas fiestas maletin mascara postal postales parte partes portatil celular celulares'.split(' '));
+/** Cuántas letras hay que cambiar para pasar de una a otra; deja de contar al pasar de `max`. */
+function distance(a: string, b: string, max: number) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))); row = next; }
+  return row[b.length]!;
+}
+const spell = (line: string) => line.replace(/\bkiero\b/g, 'quiero').replace(/[a-z]{5,}/g, (w) => {
+  if (REAL.has(w) || TECH.test(w) || kindsAsked(w).length) return w;
+  const one = w.replace(/s$/, ''), words_ = [...ACTIONS, ...PLAIN_THINGS];
+  if (words_.some((x) => x === w || x === one || `${x}es` === w)) return w;
+  return words_.find((x) => distance(one, x, x.length >= 9 ? 2 : 1) <= (x.length >= 9 ? 2 : 1)) ?? w;
+});
+/** Temas que no son de la tienda ni de comprar nada: un chiste, una tarea, el partido de anoche. */
+const TOPIC = /\b(?:cuenta(?:me)?|dime|hazme|escribe(?:me)?|inventa(?:te)?)\s+(?:un|una|otro|otra)\s+(?:chiste|poema|cuento|cancion|adivinanza|historia|carta)\b|\breceta\s+(?:de|para)\b|\bhoroscopo\b|\bquien\s+(?:gano|juega|es el presidente)\b|\bcapital\s+de\b|\b(?:haz|hazme|ayudame con|resuelve(?:me)?)\s+(?:la|mi|una|esta)\s+tarea\b|\bque\s+(?:clima|tiempo)\s+hace\b|\bnumeros?\s+de\s+la\s+loteria\b|\b(?:tienes|tienen)\s+novi[oa]\b/;
+
 const isTech = (t: string) => TECH.test(t) || kindsAsked(t).length > 0 || modelsIn(t).length > 0;
-interface Found { /** Lo que pidió, en sus palabras. */ thing: string; /** También pidió algo de tecnología en el mismo mensaje. */ mixed: boolean }
+interface Found { /** Lo que pidió, en sus palabras. */ thing: string; /** No pide un producto: es un tema ajeno. */ topic?: boolean; /** También pidió algo de tecnología en el mismo mensaje. */ mixed: boolean }
 /** Lo que pidió y no tiene nada que ver con la tienda, o null. `ours`: lo último que le escribimos. */
 export function foreignIn(fresh: string, ours = ''): Found | null {
-  const lines = plain(fresh).split('\n');
+  const lines = plain(fresh).split('\n').map(spell);
   for (const line of lines) {
+    const topic = TOPIC.exec(line);
+    if (topic) return { thing: topic[0], topic: true, mixed: isTech(lines.join('\n').replace(topic[0], ' ')) };
     const m = WANTED.exec(line) ?? (ABOUT_HIM.test(plain(ours)) ? null : BARE.exec(line)), bike = m ? null : BIKE.exec(line);
     const first = m ?? bike ? null : FIRST.exec(line);
     const hit = m ?? bike ?? first; if (!hit) continue;
@@ -58,15 +81,15 @@ export function acceptForeign(thing: string, fresh: string): boolean {
   return !!key && t.includes(key.slice(0, Math.max(4, key.length - 2))) && !isTech(t) && !isTech(plain(thing));
 }
 
-/** Lo dice con amabilidad y vuelve a la tienda. `talking`: ya hablaban de un equipo. `sent`: lo que ya se le envió, para no repetirse. */
-export function foreignReply(o: { name: string; greet: string | null; talking: boolean; sent: string[] }): string {
-  const hello = o.greet ? `Hola${o.name ? `, ${o.name}` : ''}, ${o.greet}. Te comunicas con ALVAGARA. ` : '';
+/** Lo dice con amabilidad y vuelve a la tienda. `talking`: ya hablaban de un equipo. `sent`: lo que ya se le envió, para no repetirse. `topic`: no pidió un producto. */
+export function foreignReply(o: { name: string; greet: string | null; talking: boolean; sent: string[]; topic?: boolean }): string {
+  const hello = o.greet ? `Hola${o.name ? `, ${o.name}` : ''}, ${o.greet}. Te comunicas con ALVAGARA. ` : '', what = o.topic ? 'ese tipo de temas' : 'ese tipo de productos';
   const options = [
-    `${hello}En ALVAGARA no manejamos ese tipo de productos: somos una tienda de tecnología, con celulares, tablets, computadores, consolas y accesorios. ${o.talking ? '¿Seguimos con el equipo que estabas mirando?' : '¿Te puedo ayudar con alguno de esos?'}`,
-    'Eso se sale de lo que vendemos en ALVAGARA, que es solo tecnología. Si necesitas un celular, un computador o un accesorio, con gusto te asesoro. ¿Buscas alguno?',
-    'Por aquí solo te puedo ayudar con productos de tecnología. Cuando necesites un equipo, me escribes y lo miramos. ¿Te ayudo con algo de eso?',
+    `${hello}Disculpa, creo que hay una confusión. ALVAGARA es una empresa de tecnología y no nos enfocamos en ${what}: lo nuestro son los celulares, tablets, computadores, consolas y accesorios. ${o.talking ? '¿Seguimos con el equipo que estabas mirando?' : '¿Te puedo ayudar con alguno de esos?'}`,
+    `Te entiendo, pero eso no tiene que ver con lo que hacemos en ALVAGARA: somos una tienda de tecnología. Si necesitas un celular, un computador o un accesorio, con gusto te asesoro. ¿Buscas alguno?`,
+    `Por aquí solo te puedo ayudar con tecnología; no nos enfocamos en ${what}. Cuando necesites un equipo, me escribes y lo miramos. ¿Te ayudo con algo de eso?`,
   ];
-  return options.find((x) => !o.sent.includes(x)) ?? options[2]!;
+  return options.find((x) => !o.sent.some((s) => s.includes(x))) ?? options[2]!;
 }
 /** Pidió las dos cosas: se le contesta por el equipo y se aclara lo otro. */
 export const MIXED = 'Lo otro que mencionas no lo manejamos: en ALVAGARA solo vendemos tecnología.';

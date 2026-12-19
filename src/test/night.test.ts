@@ -85,7 +85,7 @@ describe('qué dice de noche', () => {
   it('saluda, avisa que está cerrado y pregunta qué necesita', () => {
     expect(nightMessage(n())).toBe('Hola, Luis, buenas noches. Te comunicas con ALVAGARA. En este momento estamos fuera de horario laboral, pero te puedo ir asesorando y dejar lista tu solicitud para mañana a las 9:00 a. m., cuando abramos. Cuéntame, ¿qué estás buscando?');
     expect(nightMessage(n({ fresh: 'busco un iPhone 17' }))).toMatch(/ya recibimos tu solicitud/); expect(nightMessage(n({ sent: 1, known: true, fresh: 'uno azul' }))).toMatch(/^Listo, tu solicitud queda anotada/);
-    expect(nightMessage(n({ fresh: 'quiero una hamburguesa' }))).toMatch(/fuera de horario laboral\. En ALVAGARA no manejamos ese tipo de productos/);
+    expect(nightMessage(n({ fresh: 'quiero una hamburguesa' }))).toMatch(/no nos enfocamos en ese tipo de productos.*abrimos mañana a las 9:00/);
     expect(nightMessage(n({ fresh: 'eres un bot?' }))).toMatch(/respuesta automática/);
   });
   it('sus propios mensajes pasan sus controles', () => {
@@ -152,6 +152,10 @@ describe('conversa de noche', () => {
     expect(r[1]!.reply).toContain('MSI Portátil Cyborg'); expect(r[2]!.reply).toMatch(/MacBook Air 15 pulgadas.*hay que esperar a que ALVAGARA abra y te atendemos mañana a las 9:00 a\. m\. Nuestro horario es lunes a sábado/);
     expect(r[5]!.reply).toMatch(/^Tienes toda la razón, discúlpame\. Ya tengo claro que quieres el MacBook Air 15/); expect(r[5]!.need).toBe('Le interesa: MacBook Air 15 pulgadas (M5) 16/512GB en sky blue');
     for (const x of r) { expect(x.reply).not.toMatch(/\$|\d\.\d{3}/); expect(x.reply).not.toMatch(/m\.\./); } expect(new Set(r.map((x) => x.reply)).size).toBe(r.length);
+  });
+  it('algo ajeno a la tienda, aunque venga mal escrito, se dice y no se anota', async () => {
+    const r = await talk(['hola, buenas noches, me gustaria coprar una hamburgesa triple carne', 'si tienes hamburgesas?']);
+    expect(r[0]!.reply).toMatch(/^Hola, buenas noches\. Te comunicas con ALVAGARA\. Disculpa, creo que hay una confusión\. ALVAGARA es una empresa de tecnología/); expect(r[1]!.reply).not.toBe(r[0]!.reply); for (const x of r) { expect(x.reply).not.toMatch(/anotad|recibimos tu solicitud/); expect(x.need).toBe(''); expect(x.alien).toBe(true); }
   });
   it('un reclamo o pedir un asesor queda anotado para una persona', async () => { const [r] = await talk(['no me prende el celular que compré']); expect(r!.reply).toMatch(/una persona del equipo te atienda mañana/); expect(r!.need).toMatch(/^Falla del equipo/); });
   it('si la IA da un precio, sale lo que arma el código', async () => { reply('El MSI Portátil Cyborg está en $4.000.000, ¿lo quieres?'); const r = await talk(['hola', 'un portátil para autocad'], { groq: 'gsk_x' }); expect(r[1]!.byAi).toBe(false); expect(r[1]!.reply).not.toContain('$'); });

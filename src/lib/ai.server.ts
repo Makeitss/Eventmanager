@@ -223,7 +223,7 @@ export async function tryReply(s: Session, advisorId: string | null, turns: Turn
   const { org } = await trainer(s);
   if (night) {
     const r = await tryNight(s.admin, org, turns);
-    return { reply: r.reply, silent: false, needsHuman: false, reason: '', nextStep: r.need ? `al abrir, atiende esto: ${r.need}` : '', missing: [], sources: r.sources, byCode: r.byAi ? 'modo noche' : 'modo noche, sin gastar la IA' };
+    return { reply: r.reply, silent: false, needsHuman: false, reason: '', nextStep: r.need ? `al abrir, atiende esto: ${r.need}` : '', missing: [], sources: r.sources, byCode: r.byAi ? 'modo noche' : `modo noche, ${r.why ?? ''}` };
   }
   // En la cuenta de Respi se prueba como atiende sola: dice a quién pasaría el chat.
   const alone = await readAlone(s.admin, org);
