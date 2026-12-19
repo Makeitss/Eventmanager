@@ -124,3 +124,53 @@ export async function purge(s: Session) {
   if (batch.length) await audit(s, org, 'retention_purge', 'contacts', org, { deleted: batch.length, days });
   return { deleted: batch.length, left: ids.length - batch.length };
 }
+
+// ---------- Borrar caché: empezar de cero con los clientes ----------
+const RESET_BATCH = 40;
+async function countContacts(db: Client, org: string) {
+  const r = await db.from('contacts').select('id', { count: 'exact', head: true }).eq('org_id', org);
+  check(r.error);
+  return r.count ?? 0;
+}
+export async function customersToReset(s: Session) {
+  return { count: await countContacts(s.admin, await adminOnly(s)) };
+}
+/**
+ * Borra por tandas a TODOS los clientes de la organización con lo que cuelga de ellos: chats, mensajes, borradores, análisis, notas,
+ * seguimientos, historial, avisos y lo que Respi aprendió de esos chats. No toca inventario, entrenamiento, equipo, líneas,
+ * ajustes, claves ni el registro de actividad. Si se corta, se puede repetir. No borra nada del WhatsApp del teléfono.
+ */
+export async function resetCustomers(s: Session, first: boolean) {
+  const org = await adminOnly(s); const db = s.admin;
+  // Queda registrado quién lo pidió antes de borrar lo primero.
+  if (first) await audit(s, org, 'customers_reset', 'contacts', org, { customers: await countContacts(db, org) });
+  const batch = await db.from('contacts').select('id').eq('org_id', org).order('id').limit(RESET_BATCH);
+  check(batch.error);
+  const ids = (batch.data ?? []).map((c) => c.id);
+  if (ids.length) {
+    const chats = await db.from('conversations').select('id').eq('org_id', org).in('contact_id', ids).limit(200);
+    check(chats.error);
+    const open = (chats.data ?? []).map((c) => c.id);
+    if (open.length) {
+      for (let i = 0; i < open.length; i += 80) {
+        const part = open.slice(i, i + 80);
+        check((await db.from('outbound_queue').delete().in('conversation_id', part)).error);
+        check((await db.from('ai_examples').delete().in('source_conversation_id', part)).error);
+        check((await db.from('conversations').delete().in('id', part)).error); // Se lleva mensajes, borradores, análisis, notas, seguimientos, historial y avisos.
+      }
+    }
+    check((await db.from('tasks').delete().in('contact_id', ids)).error);
+    check((await db.from('notes').delete().in('contact_id', ids)).error);
+    check((await db.from('data_requests').delete().in('contact_id', ids)).error);
+    const gone = await db.from('contacts').delete().in('id', ids);
+    // 23503: uno escribió mientras se borraba y ya tiene un chat nuevo. La siguiente tanda se lo lleva.
+    if (gone.error && gone.error.code !== '23503') check(gone.error);
+  } else {
+    const lines = await db.from('whatsapp_lines').select('id').eq('org_id', org);
+    check(lines.error);
+    const lineIds = (lines.data ?? []).map((l) => l.id);
+    if (lineIds.length) check((await db.from('directory_entries').delete().in('line_id', lineIds)).error);
+    check((await db.from('alert_events').delete().eq('org_id', org)).error);
+  }
+  return { left: ids.length ? await countContacts(db, org) : 0, done: !ids.length };
+}

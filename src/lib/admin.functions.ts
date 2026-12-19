@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { consentInput, contactId, exportInput, linePauseInput, rangeInput, settingsInput } from './admin';
+import { consentInput, contactId, exportInput, linePauseInput, rangeInput, resetInput, settingsInput } from './admin';
 import type { Result } from './commerce';
 
 type Session = import('./commerce.server').Session;
@@ -36,5 +36,9 @@ export const pauseLineAi = createServerFn({ method: 'POST' }).middleware([requir
   .validator((d: unknown) => linePauseInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.admin.pauseLine(s, data.lineId, data.paused)));
 export const getRetention = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth])
   .handler(({ context }) => run(context, (x, s) => x.admin.retention(s)));
+export const countCustomers = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth])
+  .handler(({ context }) => run(context, (x, s) => x.admin.customersToReset(s)));
+export const resetCustomers = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .validator((d: unknown) => resetInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.admin.resetCustomers(s, data.first)));
 export const purgeOldChats = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .handler(({ context }) => run(context, (x, s) => x.admin.purge(s)));

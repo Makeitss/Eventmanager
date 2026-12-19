@@ -84,6 +84,7 @@ describe('qué dice de noche', () => {
   it('saluda, avisa que está cerrado y pregunta qué necesita', () => {
     expect(nightMessage(n())).toBe('Hola, Luis, buenas noches. Te comunicas con ALVAGARA. En este momento estamos fuera de horario laboral, pero cuéntame qué necesitas y dejamos anotada tu solicitud para estar pendientes mañana a las 9:00 a. m., cuando abramos.');
     expect(nightMessage(n({ fresh: 'busco un iPhone 17' }))).toMatch(/ya recibimos tu solicitud/); expect(nightMessage(n({ sent: 1, known: true, fresh: 'uno azul' }))).toMatch(/^Listo, tu solicitud queda anotada/);
+    expect(nightMessage(n({ fresh: 'quiero una hamburguesa' }))).toMatch(/fuera de horario laboral\. En ALVAGARA no manejamos ese tipo de productos/);
     expect(nightMessage(n({ fresh: 'eres un bot?' }))).toMatch(/respuesta automática/);
   });
   it('sus propios mensajes pasan sus controles', () => {

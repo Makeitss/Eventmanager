@@ -9,6 +9,7 @@ import { objectionGuide } from './sales-guide';
 import { cited, research, type Page } from './research.server';
 import { brandOf, brandsAsked, canQuote, catalog, cop, DENIES, displayName, kindOf, kindsAsked, matchProducts, ofKind, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutBattery, withoutTags, type Product } from './inventory';
 import { CONDUCT, guideText, sayOf, guide as playsFor, asksInfo } from './playbook';
+import { acceptForeign, foreignIn, foreignReply, MIXED } from './foreign';
 import { compose, direct, faq, ignores, LEAKS, needsPrice, polish, repeats, unknownModels, usedAsNew, wishOf, wishText, type Wish } from './wishes';
 
 type Client = SupabaseClient<Database>;
@@ -80,8 +81,9 @@ const SCHEMA = { type: 'object', additionalProperties: false, required: ['reply'
 /** Respi sola: en vez de «revísalo», decide si el chat debe pasar a una persona según la guía de traspasos, y en qué está el cliente. */
 const HANDOFFS = ['ninguno', ...CASE_KEYS.filter((k) => k !== 'sistema')] as [string, ...string[]];
 const INTENTS = ['explorando', 'comparando', 'interesado', 'listo_para_comprar', 'posventa', 'reclamacion', 'problema'] as const;
-const aloneAnswer = z.object({ reply: z.string(), intent: z.enum(INTENTS), handoff: z.enum(HANDOFFS), reason: z.string(), next_step: z.string(), missing: z.array(z.string()) });
-const ALONE_SCHEMA = { type: 'object', additionalProperties: false, required: ['reply', 'intent', 'handoff', 'reason', 'next_step', 'missing'], properties: {
+const aloneAnswer = z.object({ foreign: z.string().default(''), reply: z.string(), intent: z.enum(INTENTS), handoff: z.enum(HANDOFFS), reason: z.string(), next_step: z.string(), missing: z.array(z.string()) });
+const ALONE_SCHEMA = { type: 'object', additionalProperties: false, required: ['foreign', 'reply', 'intent', 'handoff', 'reason', 'next_step', 'missing'], properties: {
+  foreign: { type: 'string', description: 'Solo si pide algo que una tienda de tecnología jamás vendería (comida, ropa, carros, mascotas…): qué es, con sus palabras. Un equipo o accesorio de tecnología que no esté en INVENTARIO NO cuenta. Ante la duda, vacío' },
   reply: { type: 'string', description: 'Mensaje para el cliente, listo para enviar. Los precios solo con su etiqueta, por ejemplo [P1]. Nunca vacío' },
   intent: { type: 'string', enum: [...INTENTS], description: 'En qué está el cliente ahora. Un reclamo nunca es una oportunidad de venta' },
   handoff: { type: 'string', enum: [...HANDOFFS], description: '"ninguno" si sigues tú. Si no, el caso exacto de la sección PASAR EL CHAT' },
@@ -131,7 +133,8 @@ CÓMO VENDER:
 - Responde primero lo que preguntó, con lo que dice la información.
 - Si no sabes qué busca, para qué lo quiere, su presupuesto o sus gustos, pregúntaselo: eso no es un dato que falte. Pregunta su nombre y su ciudad si todavía no los sabes.
 - Muéstrale lo que sí hay en INVENTARIO y en el CATÁLOGO que le sirve. Si pide un tipo de producto («un celular»), el CATÁLOGO tiene todo lo que hay de ese tipo.
-- NUNCA digas que un producto no está, no hay, no lo tienen, no lo manejan o está agotado, ni siquiera si dice NO DISPONIBLE. Ofrécele lo más parecido que sí hay.
+- Si pide algo ajeno a la tecnología, llena foreign.
+- De tecnología, NUNCA digas que un producto no está, no hay, no lo tienen, no lo manejan o está agotado, ni siquiera si dice NO DISPONIBLE. Ofrécele lo más parecido que sí hay.
 - Si busca un celular para algo (fotos, batería, juegos, video), recomiéndale dos o tres opciones del INVENTARIO o del CATÁLOGO y explica por qué con la INVESTIGACIÓN EN INTERNET o la GUÍA DE ASESORÍA, sin inventar especificaciones.
 - «Uno no tan nuevo», «algo más económico», «otra marca», «qué me recomiendas»: son parte de la venta. Tú los resuelves con el INVENTARIO y el CATÁLOGO.
 - Cuando te pidan una recomendación («¿cuál me recomiendas?», «¿cuál es bueno?»), recomienda UNO concreto como lo haría un buen asesor: di cuál, por qué le sirve a él en palabras sencillas (por ejemplo «toma fotos muy nítidas aunque haya poca luz» en vez de cifras técnicas) y pregúntale si le gusta o prefiere ver otras opciones. No le devuelvas la pregunta.
@@ -303,6 +306,9 @@ async function writeDraft(db: Client, org: string, advisorId: string | null, tur
   let last = '';
   let tokensIn = 0, tokensOut = 0, used = model, correction = '', tip = '', gap = '', missing: string[] = [];
   const done = (result: Reply): Written => ({ result, model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started });
+  // Pidió algo que no tiene nada que ver con la tienda: el borrador lo dice, salvo que el asesor pida otra cosa.
+  const foreign = asked || sensitive || signalOf(fresh) || history.at(-1)?.out ? null : foreignIn(fresh, turns.filter((x) => x.out).at(-1)?.body ?? '');
+  if (foreign && !foreign.mixed) return done({ reply: foreignReply({ name: customer?.name ?? '', greet: turns.some((x) => x.out) ? null : dayPart(), talking: wish.picks.length > 0, sent: turns.filter((x) => x.out).slice(-4).map((x) => x.body) }), silent: false, needsHuman: false, reason: '', nextStep: '', missing: [], sources: [] });
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0 && timeLeft(keys) < 25_000) break; // Sin tiempo para otro intento: sigue con lo que tiene.
     const a = await ask(keys, model, { system: system + correction, user, schema: SCHEMA, shape: answer, maxTokens: 1200 });
@@ -477,6 +483,9 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   }
   const found = web.map((p, i) => `--- Página ${i + 1}: ${scrub(p.title)}\n${scrub(p.text).slice(0, 900)}`).join('\n\n');
   const research_ = found ? `\n\nINVESTIGACIÓN EN INTERNET (fichas y reseñas sobre ${need}; sirven para explicar qué equipo le conviene y por qué, nunca para precios, existencias, garantías ni envíos):\n${found}` : '';
+  // Pide algo que no tiene nada que ver con la tienda: se le dice de una vez. Un insulto, un reclamo o pedir una persona mandan primero.
+  const foreign = signalOf(fresh) || history.at(-1)?.out ? null : foreignIn(fresh, lastOut);
+  const notOurs = () => foreignReply({ name: customer?.name || nameSaid(fresh), greet, talking: turns.some((x) => x.out) && wish.picks.length > 0, sent });
   // Pide el precio de algo que no está en la lista: lo confirma una persona. Sin gastar la IA.
   const person: CaseKey | null = forced || history.at(-1)?.out || !needsPrice(wish, turns) ? null : wish.outside && wish.company ? 'empresa' : 'especial';
   const system = `${fixed}\n\n${facts}${research_}\n\n${stateText(saleState(turns, customer, products, Date.now(), wish), wish)}\n\n${guide}`
@@ -488,9 +497,10 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   const started = Date.now();
   let tokensIn = 0, tokensOut = 0, used = model, correction = '', tip = '', last = '', missing: string[] = [], refused = false, byCode = '';
   const result = (reply: string, why: string, caseKey?: CaseKey): Written => ({
-    result: { reply, silent: false, needsHuman: !!why, reason: why, nextStep: tip, missing, sources: [...sourcesOf(products, items, topic), ...web.map((p) => p.url)].slice(0, 6), ...(caseKey ? { caseKey } : {}), ...(byCode ? { byCode } : {}) },
+    result: { reply: foreign?.mixed && !why ? `${reply} ${MIXED}` : reply, silent: false, needsHuman: !!why, reason: why, nextStep: tip, missing, sources: [...sourcesOf(products, items, topic), ...web.map((p) => p.url)].slice(0, 6), ...(caseKey ? { caseKey } : {}), ...(byCode ? { byCode } : {}) },
     model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started,
   });
+  if (foreign && !foreign.mixed) { byCode = 'pidió algo ajeno a la tienda'; return result(notOurs(), ''); }
   if (person) {
     tip = wish.missing ? `Confírmale el precio del ${wish.missing} y para cuándo lo consigues.` : `Pídele los datos para cotizarle ${wish.outside || wish.kinds.join(', ').toLowerCase()}.`;
     return result(holding(customer?.name ?? ''), `${CASES[person].label}. El cliente pide el precio de ${wish.missing || wish.outside || wish.kinds.join(', ').toLowerCase()}.`, person);
@@ -517,6 +527,8 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
     if (typeof a === 'string') return forced ? result(a, CASES[forced].label, forced) : result(a, '');
     tokensIn += a.tokensIn; tokensOut += a.tokensOut; used = a.model;
     const reply = polish(a.data.reply, greet);
+    // Lo que el código no conoce lo reconoce la IA, si el cliente lo escribió y no suena a tecnología. La frase la pone el código.
+    if (!forced && !foreign && a.data.foreign && acceptForeign(a.data.foreign, fresh)) { byCode = 'pidió algo ajeno a la tienda'; return result(notOurs(), ''); }
     tip = readable(withoutTags(a.data.next_step)); if (unsupported(tip, backing).length) tip = '';
     missing = a.data.missing.map((m) => withoutTags(m).replace(/_/g, ' ').trim()).filter(Boolean).slice(0, 6);
     // Lo que dice el código manda; si no, el caso que eligió la IA. Un reclamo nunca sigue como venta.

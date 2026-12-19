@@ -10,7 +10,7 @@ import { dayPart, decryptKeys, encryptKeys, findProfile, nameSaid, type Stored, 
 import { inBusinessHours } from './analysis/rules';
 import { handOverBySystem } from './commerce.server';
 import { loadConfig, type IngestLine } from './ingest.server';
-import { courtesy, lastClose, MAX_NIGHT, nextOpen, nightMessage, nightProblem, onlyHello, type Night } from './night';
+import { courtesy, lastClose, MAX_NIGHT, nextOpen, nightMessage, nightProblem, notOurs, onlyHello, type Night } from './night';
 import type { Session } from './ai.server';
 
 type Client = Session['admin'];
@@ -76,10 +76,11 @@ const MODELS = ['openai/gpt-oss-20b', 'nvidia/nemotron-3.5-lightning-30b-a3b', '
 
 export interface NightReply { reply: string; need: string; byAi: boolean; model: string | null }
 export async function nightReply(keys: Keys, n: Night, turns: Turn[]): Promise<NightReply> {
-  const said = onlyHello(n.fresh) || courtesy(n.fresh) ? '' : redact(n.fresh).replace(/\s+/g, ' ').trim().slice(0, 160);
+  const alien = notOurs(n.fresh);
+  const said = alien || onlyHello(n.fresh) || courtesy(n.fresh) ? '' : redact(n.fresh).replace(/\s+/g, ' ').trim().slice(0, 160);
   const fixed: NightReply = { reply: nightMessage(n), need: said, byAi: false, model: null };
-  // Si pregunta si es un bot, se contesta con la verdad y siempre igual.
-  if ((!keys.groq && !keys.nvidia) || fixed.reply.includes('respuesta automática')) return fixed;
+  // Si pregunta si es un bot, o pide algo ajeno a la tienda, se contesta siempre igual.
+  if (alien || (!keys.groq && !keys.nvidia) || fixed.reply.includes('respuesta automática')) return fixed;
   try {
     const talk = turns.slice(-8).map((x) => `${x.out ? 'Tienda' : 'Cliente'}: ${redact(x.body).slice(0, 400)}`).join('\n');
     const a = await ask(keys, MODELS[0]!, { models: MODELS, temperature: 0.3, maxTokens: 500, schema: SCHEMA, shape: answer, system: SYSTEM,
@@ -145,7 +146,7 @@ export async function nightDrafts(db: Client, line: NightLine, now: number, dead
       const r = await nightReply({ ...(await nightKeys(db, line.org_id)), deadline: deadline - 5_000 }, n, turns);
       // Primero queda la solicitud para el equipo: si el mensaje no sale, igual hay alguien pendiente.
       // Y si anotarla falla, el cliente igual recibe su respuesta.
-      await register(db, chat, line, alone, r.need, open?.at ?? sec + OLDEST).catch((e: unknown) => console.error(`[noche] No se pudo anotar la solicitud: ${e instanceof Error ? e.message : 'error'}`));
+      if (!notOurs(fresh)) await register(db, chat, line, alone, r.need, open?.at ?? sec + OLDEST).catch((e: unknown) => console.error(`[noche] No se pudo anotar la solicitud: ${e instanceof Error ? e.message : 'error'}`));
       check((await db.from('ai_drafts').update({ status: 'stale', resolved_at: new Date().toISOString() }).eq('conversation_id', chat.id).in('status', ['pending', 'blocked'])).error);
       const wait = (alone.minSeconds + Math.random() * Math.max(0, alone.maxSeconds - 15 - alone.minSeconds)) * 1000;
       const d = await db.from('ai_drafts').insert({

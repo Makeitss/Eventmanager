@@ -45,4 +45,7 @@ export interface ExportFile { name: string; sheets: Sheet[]; partial: boolean }
 
 export const CONSENT = { unknown: 'Sin registrar', granted: 'Autorizado', revoked: 'Retirado' } as const;
 export const consentInput = z.object({ contactId: id, status: z.enum(['granted', 'revoked']), source: z.string().trim().min(3, 'Escribe cómo lo autorizó o lo pidió').max(200) });
+/** Lo que hay que escribir, igual, para borrar los datos de todos los clientes. El servidor lo vuelve a comprobar. */
+export const RESET_PHRASE = 'borrar cache';
+export const resetInput = z.object({ phrase: z.literal(RESET_PHRASE), first: z.boolean() });
 export const contactId = z.object({ contactId: id });

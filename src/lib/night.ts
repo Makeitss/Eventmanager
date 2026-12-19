@@ -2,6 +2,7 @@
 import type { Config } from './analysis/rules';
 import { figures, inventedNumbers, unsupported } from './ai';
 import { signalOf } from './handoff';
+import { foreignIn } from './foreign';
 import { DENIES } from './inventory';
 import { LEAKS, ONLY_HELLO } from './wishes';
 
@@ -52,10 +53,13 @@ export interface Night {
   /** Ya hablaba con la tienda hace poco: no se le vuelve a saludar. */ known: boolean;
   /** Lo que escribió ahora. */ fresh: string;
 }
+/** Pide algo que no tiene nada que ver con la tienda: se le dice y no se anota como solicitud. */
+export const notOurs = (fresh: string) => foreignIn(fresh)?.mixed === false;
 /** El mensaje de siempre. Sale si el modo noche no tiene clave, si su IA falla o si lo que escribió no pasa los controles. */
 export function nightMessage(n: Night): string {
   const hello = n.known ? '' : `Hola${n.name ? `, ${n.name}` : ''}, ${n.greet}. Te comunicas con ALVAGARA. `;
   if (signalOf(n.fresh) === 'bot') return `${hello}Sí, esta es una respuesta automática porque estamos fuera de horario laboral. Cuéntame qué necesitas y una persona del equipo lo revisa ${n.when}.`;
+  if (notOurs(n.fresh)) return `${hello}${n.sent ? '' : 'En este momento estamos fuera de horario laboral. '}En ALVAGARA no manejamos ese tipo de productos: somos una tienda de tecnología. Si necesitas un celular, un computador o un accesorio, cuéntame y lo dejamos anotado para ${n.when}.`;
   if (n.sent === 0) return onlyHello(n.fresh)
     ? `${hello}En este momento estamos fuera de horario laboral, pero cuéntame qué necesitas y dejamos anotada tu solicitud para estar pendientes ${n.when}, cuando abramos.`
     : `${hello}En este momento estamos fuera de horario laboral, pero ya recibimos tu solicitud y quedamos pendientes para atenderte ${n.when}, cuando abramos. ¿Quieres agregar algún detalle?`;

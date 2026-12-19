@@ -66,6 +66,8 @@ vi.mock("@/lib/admin.functions", () => ({
   saveOrgSettings: mock.save,
   getRetention: async () => ({ ok: true, data: { days: 400, count: 0 } }),
   purgeOldChats: vi.fn(),
+  countCustomers: async () => ({ ok: true, data: { count: 0 } }),
+  resetCustomers: vi.fn(),
 }));
 
 import { Settings } from "@/components/crm/settings";
