@@ -369,7 +369,7 @@ export function repeats(reply: string, before: string[]) {
 /** Preguntas que no son de qué producto hay: las responde la IA con la información del negocio. */
 const OTHER_TOPIC = /\b(?:donde|direccion|ubicad|horario|abren|cierran|garantia|envi[oa]|domicilio|credito|cuotas|addi|financ|medios de pago|pagar|tarjeta|factura|original|confiable|estafa|descuento|rebaja|parte de pago|recib|bateria|pantalla|procesador|diferencia|compara|gracias|chao)/;
 /** Solo saluda: no hay nada que consultar. */
-const ONLY_HELLO = /^(?:\s|[,.;:!?¡¿)(]|\p{Extended_Pictographic}|\b(?:hola+|holi|hey|buen|buena|buenas|buenos|dia|dias|tarde|tardes|noche|noches|como|estas?|estan|que|tal|muy|saludos|feliz)\b)+$/u;
+export const ONLY_HELLO = /^(?:\s|[,.;:!?¡¿)(]|\p{Extended_Pictographic}|\b(?:hola+|holi|hey|buen|buena|buenas|buenos|dia|dias|tarde|tardes|noche|noches|como|estas?|estan|que|tal|muy|saludos|feliz)\b)+$/u;
 const ASKS_COLOR = /\bque colou?r(?:es)?\b|\bcolores\b|\ben que color/;
 const CONFUSED = /\bno (?:te |le |les )?(?:entiendo|entendi|comprendo)\b|\bcomo asi\b|\bque dices?\b/;
 const PRICE = /\b(?:precio|cuanto|vale|cuesta|valor|cotiz|tienen?|tienes|hay|disponib|busco|buscando|quiero|necesito|interesad)/;

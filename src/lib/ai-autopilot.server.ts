@@ -6,6 +6,7 @@ import { figures } from './ai';
 import { AiError } from './ai-providers.server';
 import { findProfile } from './ai-writer.server';
 import { handOff, handoffFor, loadAlone, pendingOf, planHandOff, sendTime } from './ai-alone.server';
+import { isNightDraft, nightDrafts, nightNow, readMode, REDRAFT } from './ai-night.server';
 import { takeForRespi } from './commerce.server';
 import { learn } from './ai-learn.server';
 import { inBusinessHours } from './analysis/rules';
@@ -37,8 +38,6 @@ const failed = new Map<string, number>();
 const tries = new Map<string, number>();
 export const coolingDown = (key: string, now: number) => { const at = failed.get(key); return at !== undefined && now - at < COOL_DOWN; };
 const MAX_IN_A_ROW = 3; // Después de esto debe entrar una persona: Respi no es un chat automático.
-/** Borrador atrasado que se vuelve a redactar. */
-const REDRAFT = 'Atrasado: se redacta de nuevo';
 const MAX_ALONE = 30; // Sola, Respi conversa; tantas respuestas seguidas sin una persona suelen ser otro bot o un error.
 type Alone = NonNullable<Awaited<ReturnType<typeof loadAlone>>>;
 function check(error: { message: string } | null) {
@@ -47,6 +46,8 @@ function check(error: { message: string } | null) {
 
 export async function tick(db: Client, line: IngestLine, now = Date.now()): Promise<{ more: boolean }> {
   if ((await pausedLines(db, line.org_id)).includes(line.id)) return { more: false }; // Respi en pausa en esta línea.
+  const mode = await readMode(db, line.org_id);
+  if (mode.off) return { more: false }; // Respi apagada: los mensajes llegan, pero no contesta.
   const [settings, general, alone, owner] = await Promise.all([
     db.from('org_settings').select('global_auto_send_enabled,global_send_kill_switch').eq('org_id', line.org_id).maybeSingle(),
     findProfile(db, line.org_id, null),
@@ -60,9 +61,15 @@ export async function tick(db: Client, line: IngestLine, now = Date.now()): Prom
   const solo = usable ? alone : null;
   // A quién pasa Respi los chats de esta línea; null si Respi no atiende en ella.
   const handoffTo = solo ? handoffFor(solo, { id: line.id, advisor_id: owner.data!.advisor_id, members: (owner.data!.line_members ?? []).map((m) => m.user_id) }) : null;
-  const ctx: Ctx = { line, lineAdvisor: owner.data!.advisor_id, respiLine: !!handoffTo, handoffTo, auto, solo, deadline: now + PULSE_BUDGET };
+  const ctx: Ctx = { line, lineAdvisor: owner.data!.advisor_id, respiLine: !!handoffTo, handoffTo, auto, solo, deadline: now + PULSE_BUDGET, night: usable && await nightNow(db, line, mode.night, now) };
   // Primero lo que ya venció: enviar a tiempo es lo más importante.
-  if (auto || solo) await sendDue(db, ctx, now);
+  if (auto || solo || ctx.night) await sendDue(db, ctx, now);
+  // Fuera de horario, en sus líneas, solo contesta el modo noche: ni Respi sola ni el contador.
+  if (ctx.night) {
+    const r = await nightDrafts(db, { ...line, advisor: owner.data!.advisor_id, members: (owner.data!.line_members ?? []).map((m) => m.user_id) }, now, ctx.deadline);
+    if (ctx.deadline - Date.now() > 20_000) await sendDue(db, ctx, Date.now());
+    return r;
+  }
   const done = general?.enabled === false ? { more: false } : await draftWaiting(db, ctx, auto ? general!.countdown_seconds : null, general?.auto_send_business_hours_only === true, now);
   // Lo que ya podía salir no espera al próximo pulso.
   if ((auto || solo) && ctx.deadline - Date.now() > 20_000) await sendDue(db, ctx, Date.now());
@@ -71,7 +78,7 @@ export async function tick(db: Client, line: IngestLine, now = Date.now()): Prom
   return done;
 }
 /** deadline: hora (ms) en que el pulso tiene que haber respondido al puente. */
-export interface Ctx { line: IngestLine; lineAdvisor: string | null; respiLine: boolean; handoffTo: string | null; auto: boolean; solo: Alone | null; deadline: number }
+export interface Ctx { line: IngestLine; lineAdvisor: string | null; respiLine: boolean; handoffTo: string | null; auto: boolean; solo: Alone | null; deadline: number; /** El modo noche contesta ahora en esta línea. */ night?: boolean }
 /**
  * En una línea de Respi, el chat es suyo si está a su nombre, sin asignar, o del dueño de la línea cuando el dueño no es
  * quien recibe los chats. Si se le pasó al asesor de la línea u otra persona lo tomó, Respi vuelve a ser su copiloto.
@@ -99,7 +106,10 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
     const streak = mine.findIndex((m) => m.source !== 'ai_auto_sent');
     const late = now - Date.parse(draft.scheduled_send_at) > LATE;
     const alone = isAlone(ctx, chat.data!.assigned_to);
-    if (!alone && !ctx.auto) { await hold(); continue; }
+    const nightly = isNightDraft(draft.guidance);
+    // Una respuesta de noche que no alcanzó a salir antes de abrir ya no sirve: de día se redacta otra.
+    if (nightly && (!ctx.night || late)) { check((await db.from('ai_drafts').update({ status: 'stale', block_reason: REDRAFT, resolved_at: new Date(now).toISOString() }).eq('id', draft.id).eq('status', 'pending')).error); continue; }
+    if (!nightly && !alone && !ctx.auto) { await hold(); continue; }
     // Sola, lo que no puede salir no espera a nadie: pasa a la persona elegida.
     const handing = pendingOf(draft.guidance);
     const stop = async (reason: string) => { await hold(); if (alone) await handOff(db, chat.data!, ctx.solo!, handing?.para ?? ctx.handoffTo!, handing ?? { borrador: draft.body, motivo: reason, caso: 'sistema' }); };
@@ -110,18 +120,22 @@ async function sendDue(db: Client, ctx: Ctx, now: number) {
       continue;
     }
     if (late) { await stop('La respuesta se atrasó más de 15 minutos.'); continue; }
-    if ((streak === -1 ? mine.length : streak) >= (alone ? MAX_ALONE : MAX_IN_A_ROW)) { await stop(`Ya respondió ${MAX_ALONE} veces seguidas sin una persona.`); continue; }
+    if (!nightly && (streak === -1 ? mine.length : streak) >= (alone ? MAX_ALONE : MAX_IN_A_ROW)) { await stop(`Ya respondió ${MAX_ALONE} veces seguidas sin una persona.`); continue; }
     // El precio pudo cambiar en el inventario mientras corría el contador.
     // Solo los precios ($): «5.000 mAh» no es un precio.
     const said = [...figures((draft.body.match(/\$\s?\d[\d.,']*/g) ?? []).join(' '))];
     if (said.length) { const prices = new Set((await listProducts(db, line.org_id)).filter(canQuote).map((p) => String(p.price))); if (said.some((f) => !prices.has(f))) { await stop('El precio cambió en el inventario.'); continue; } }
     if (line_.data!.status !== 'online' || !line_.data!.send_enabled) continue; // Se intenta en el próximo pulso.
+    // Pudieron apagar a Respi, o el modo noche, mientras corría este pulso: se mira justo antes de enviar.
+    const current = await readMode(db, line.org_id);
+    if (current.off || (nightly && !current.night.enabled)) return;
     // El contador pudo alargarse porque alguien empezó a escribir: se toma solo si sigue vencido.
     const claim = await db.from('ai_drafts').update({ status: 'auto_sent', final_body: draft.body, resolved_at: new Date(now).toISOString() }).eq('id', draft.id).eq('status', 'pending').lte('scheduled_send_at', new Date(now).toISOString()).select('id');
     check(claim.error);
     if (!claim.data?.length) continue;
     const r = await deliver(db, db, null, draft, draft.body, 'auto_sent');
     if (!r.ok) console.error(`[ia] El envío automático no salió: ${'unknown' in r && r.unknown ? 'sin confirmación' : 'rechazado'}`);
+    if (nightly) continue; // La solicitud ya quedó anotada para el equipo.
     // Sola, una respuesta que no salió y no se va a reintentar no puede dejar al cliente sin nadie: pasa a una persona.
     if (!r.ok && !('unknown' in r && r.unknown) && alone && !handing) {
       const now_ = await db.from('ai_drafts').select('status').eq('id', draft.id).maybeSingle();

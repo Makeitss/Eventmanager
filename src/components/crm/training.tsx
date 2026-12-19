@@ -11,10 +11,11 @@ import { getTraining, removeExample, removeKnowledge, saveAiKey, saveAloneMode, 
 import type { Result } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
 import { shortDate } from '@/lib/crm/commerce';
+import { RespiSwitches } from './respi-switches';
 import { InventoryAdmin } from './inventory';
 import { Respi } from './respi';
 
-type Save = (request: Promise<Result<unknown>>, done: string) => Promise<boolean>;
+export type Save = (request: Promise<Result<unknown>>, done: string) => Promise<boolean>;
 type Knowledge = TrainingData['knowledge'][number];
 type Example = TrainingData['examples'][number];
 
@@ -25,17 +26,17 @@ export function Training() {
   const save: Save = async (request, done) => {
     const r = await request.catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' }));
     if (r.ok) toast.success(done); else toast.error(r.error);
-    await client.invalidateQueries({ queryKey });
+    await Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ['crm-org'] })]);
     return r.ok;
   };
   return <main className="standard-page"><div className="page-heading"><div><h1>Entrenamiento IA</h1><p>Enséñale a Respi cómo responde tu equipo. Respi propone; una persona revisa y envía.</p></div></div>
     {error ? <p role="alert">{error.message}</p> : !data ? <div className="empty-state"><Respi mood="loading"/>Cargando…</div> : <>
       <div className="training-tabs" role="tablist" aria-label="Entrenamiento de"><Button role="tab" aria-selected={stock} size="sm" variant={stock ? 'secondary' : 'ghost'} onClick={() => setStock(true)}>Inventario</Button>{[{ id: null, name: 'General' }, ...data.people].map((p) => <Button key={p.id ?? 'general'} role="tab" aria-selected={!stock && who === p.id} size="sm" variant={!stock && who === p.id ? 'secondary' : 'ghost'} onClick={() => { setStock(false); setWho(p.id); }}>{p.name}</Button>)}</div>
       {stock ? <InventoryAdmin/> : <><p className="training-help">{who === null ? 'Lo general lo usan todos los asesores: datos del negocio y políticas.' : who === data.alone.advisorId ? 'Esta es la cuenta de Respi: aquí va cómo atiende cuando está sola. De General solo usa los datos del negocio y la base de conocimiento. El probador muestra cuándo pasaría el chat.' : 'Solo lo que distingue a esta persona, como su tono. Lo general también se le aplica.'}</p>
-      <div className="training-grid" key={who ?? 'general'}><div><Connection data={data} who={who} save={save}/>{who === null && <><AutoSend data={data} save={save}/><AloneMode data={data} save={save}/></>}<BehaviourForm data={data} who={who} save={save}/><KnowledgeList data={data} who={who} save={save}/><ExampleList data={data} who={who} save={save}/></div><Playground who={who} handoffMessage={data.alone.message}/></div></>}
+      <div className="training-grid" key={who ?? 'general'}><div>{(who === null || who === data.alone.advisorId) && <RespiSwitches data={data} save={save}/>}<Connection data={data} who={who} save={save}/>{who === null && <><AutoSend data={data} save={save}/><AloneMode data={data} save={save}/></>}<BehaviourForm data={data} who={who} save={save}/><KnowledgeList data={data} who={who} save={save}/><ExampleList data={data} who={who} save={save}/></div><Playground who={who} handoffMessage={data.alone.message}/></div></>}
     </>}</main>;
 }
-const Section = ({ title, hint, action, children }: { title: string; hint: string; action?: ReactNode; children?: ReactNode }) => <section className="training-card"><header><div><h2>{title}</h2><p>{hint}</p></div>{action}</header>{children}</section>;
+export const Section = ({ title, hint, action, children }: { title: string; hint: string; action?: ReactNode; children?: ReactNode }) => <section className="training-card"><header><div><h2>{title}</h2><p>{hint}</p></div>{action}</header>{children}</section>;
 interface Part { data: TrainingData; who: string | null; save: Save }
 
 const PROVIDER_INFO: Record<Provider, { name: string; placeholder: string }> = { groq: { name: 'Groq', placeholder: 'gsk_…' }, nvidia: { name: 'NVIDIA', placeholder: 'nvapi-…' } };

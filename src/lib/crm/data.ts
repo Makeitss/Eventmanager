@@ -31,7 +31,7 @@ type Rules = Pick<Required<Config>, 'sla_minutes' | 'cold_after_hours'> & { busi
 export interface AlertRules { enabled: boolean; onlyBusinessHours: boolean; waitMinutes: number; repeatMinutes: number; ignoreAfterHours: number; staleLineMinutes: number }
 /** Respi atiende sola: su cuenta y, si se eligieron, sus líneas (vacío = todas las suyas). */
 export interface RespiAlone { advisorId: string; lines: string[] }
-export interface OrgSettings { config: Rules; alerts: AlertRules; retentionDays: number; pausedLines: string[]; respi: RespiAlone | null }
+export interface OrgSettings { config: Rules; alerts: AlertRules; retentionDays: number; pausedLines: string[]; respi: RespiAlone | null; /** Respi está apagada: no contesta sola. */ respiOff: boolean }
 const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
 const orgSettings = (userId: string | undefined) => queryOptions({
   queryKey: ['crm-org', userId], staleTime: 5 * 60_000,
@@ -48,6 +48,7 @@ const orgSettings = (userId: string | undefined) => queryOptions({
       },
       alerts: { enabled: a['enabled'] !== false, onlyBusinessHours: a['only_business_hours'] !== false, waitMinutes: amount('wait_minutes'), repeatMinutes: amount('repeat_minutes'), ignoreAfterHours: amount('ignore_after_hours'), staleLineMinutes: amount('stale_line_minutes') },
       retentionDays: r.data.retention_days ?? 730, pausedLines: Array.isArray(lines) ? lines.filter((x): x is string => typeof x === 'string') : [],
+      respiOff: record(r.data.ai)['off'] === true,
       respi: alone['enabled'] === true && typeof alone['advisorId'] === 'string' ? { advisorId: alone['advisorId'], lines: chosen } : null,
     };
   },

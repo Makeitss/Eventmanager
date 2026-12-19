@@ -27,8 +27,8 @@ async function cipherKey() {
   const base = await crypto.subtle.importKey('raw', bytes(secret), 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: bytes('respondo'), info: bytes('ai-api-key') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-/** `informes`: clave de Groq solo para la sección Análisis. `lines`: en la cuenta de Respi, una clave de Groq por línea. */
-export type Stored = Keys & { informes?: string; lines?: Record<string, string> };
+/** `informes`: clave de Groq solo para la sección Análisis. `lines`: en la cuenta de Respi, una clave de Groq por línea. `night`: en el perfil general, la del modo noche. */
+export type Stored = Keys & { informes?: string; night?: { groq?: string | undefined; nvidia?: string | undefined }; lines?: Record<string, string> };
 export async function encryptKeys(keys: Stored) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return `v1:${toB64(iv)}:${toB64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cipherKey(), bytes(JSON.stringify(keys)))))}`;
@@ -38,7 +38,7 @@ export async function decryptKeys(stored: string | null | undefined): Promise<St
   const [version, iv, data] = stored.split(':');
   try {
     if (version !== 'v1' || !iv || !data) throw new Error('formato');
-    return z.object({ groq: z.string().optional(), nvidia: z.string().optional(), informes: z.string().optional(), lines: z.record(z.string(), z.string()).optional() }).parse(JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv) }, await cipherKey(), fromB64(data))))) as Stored;
+    return z.object({ groq: z.string().optional(), nvidia: z.string().optional(), informes: z.string().optional(), night: z.object({ groq: z.string().optional(), nvidia: z.string().optional() }).optional(), lines: z.record(z.string(), z.string()).optional() }).parse(JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv) }, await cipherKey(), fromB64(data))))) as Stored;
   } catch {
     throw new AiError('Las claves de IA guardadas ya no se pueden leer. Vuelve a escribirlas en Entrenamiento IA.');
   }

@@ -851,3 +851,4 @@ body { font-size: 14px; }
 /* Ejemplo que Respi aprendió de una conversación real */
 .training-learned { display: block; font-size: 11px; font-style: normal; color: var(--muted-foreground); margin-top: 2px; }
 .training-note { color: var(--muted-foreground); font-size: 13px; line-height: 1.5; }.training-extra summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 13px; }.training-extra[open] summary { margin-bottom: 6px; }
+.night-try { display: grid; gap: 8px; }.night-reply { padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--muted); }.night-reply p { margin: 0 0 4px; line-height: 1.5; }.night-reply small { color: var(--muted-foreground); }

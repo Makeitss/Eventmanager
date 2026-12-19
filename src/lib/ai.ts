@@ -72,6 +72,13 @@ export const aloneInput = z.object({
   .refine((a) => !a.advisorId || (a.handoffTo !== a.advisorId && a.lines.every((l) => l.handoffTo !== a.advisorId) && Object.values(a.roles).every((r) => r !== a.advisorId)), 'Los chats deben pasar a una persona distinta de Respi');
 export type AloneSettings = z.infer<typeof aloneInput>;
 export const ALONE_DEFAULT: AloneSettings = { enabled: false, advisorId: null, handoffTo: null, lines: [], roles: NO_ROLES, minSeconds: 30, maxSeconds: 90, message: 'Dame un momentico y ya te confirmo 🙌' };
+/** «Modo noche» (org_settings.ai.night): fuera del horario laboral contesta una IA sencilla en las líneas elegidas. */
+export const nightInput = z.object({ enabled: z.boolean(), lines: z.array(id).max(30) }).refine((n) => !n.enabled || n.lines.length > 0, 'Elige al menos una línea para el modo noche');
+export type NightSettings = z.infer<typeof nightInput>;
+export const NIGHT_DEFAULT: NightSettings = { enabled: false, lines: [] };
+export const powerInput = z.object({ on: z.boolean() });
+export const nightKeyInput = z.object({ key: z.string().trim().min(20, 'La clave está incompleta').max(300).refine((k) => /^(?:gsk_|nvapi-)/.test(k), 'La clave debe ser de Groq (empieza por gsk_) o de NVIDIA (empieza por nvapi-)').nullable() });
+export const nightTestInput = z.object({ text: text(600).min(1, 'Escribe un mensaje') });
 /** Clave de Groq propia de una línea de Respi, para repartir las consultas. null la quita. */
 export const lineKeyInput = z.object({ lineId: id, key: z.string().trim().min(20, 'La clave está incompleta').max(300).nullable() });
 /** El cliente pide a una persona o pregunta si habla con una máquina: no se le responde como si nada. */
@@ -89,6 +96,10 @@ export interface TrainingData {
   serverKeys: Record<Provider, boolean>;
   auto: AutoSettings;
   alone: AloneSettings;
+  /** Respi apagada: los mensajes llegan, pero no contesta nada sola. */
+  off: boolean;
+  /** hours: el horario laboral en palabras. closedNow: si ahora está cerrado. opens: cuándo vuelve a abrir. */
+  night: NightSettings & { hasKey: boolean; closedNow: boolean; opens: string; hours: string };
   /** Líneas activas: dueño, miembros y si Respi tiene una clave de Groq propia en ella. */
   lines: { id: string; name: string; owner: string | null; members: string[]; hasKey: boolean }[];
   people: { id: string; name: string }[];

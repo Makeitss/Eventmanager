@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { discardAiDraft, holdAiDraft, sendAiDraft, setChatAi, stopAiCountdown, suggestReply } from '@/lib/ai.functions';
 import { MAX_TEXT } from '@/lib/send';
 import { useAuth } from '@/lib/crm/auth';
+import { useOrgSettings } from '@/lib/crm/data';
 import { AskRespi } from './ask-respi';
 import { Respi } from './respi';
 
@@ -43,13 +44,13 @@ function Countdown({ at }: { at: number }) {
 
 /** Acceso a Respi junto al cuadro de texto cuando su panel no está a la vista. El contador se ve siempre: un envío automático nunca pasa inadvertido. */
 export function RespiStatus({ chatId, onOpen }: { chatId: string; onOpen: () => void }) {
-  const { data } = useDraft(chatId); const draft = data?.draft;
-  return <Button size="sm" variant="ghost" className={`respi-status ${draft ? 'ready' : ''}`} title="Abrir a Respi" onClick={onOpen}><Sparkles size={13}/>{draft?.sendAt ? <Countdown at={draft.sendAt}/> : draft ? (draft.silent ? 'Respi: este es tuyo' : 'Respi: borrador listo') : 'Respi'}</Button>;
+  const { data } = useDraft(chatId); const draft = data?.draft; const asleep = useOrgSettings()?.respiOff;
+  return <Button size="sm" variant="ghost" className={`respi-status ${draft ? 'ready' : ''}`} title="Abrir a Respi" onClick={onOpen}><Sparkles size={13}/>{draft?.sendAt ? <Countdown at={draft.sendAt}/> : draft ? (draft.silent ? 'Respi: este es tuyo' : 'Respi: borrador listo') : asleep ? 'Respi apagada' : 'Respi'}</Button>;
 }
 
 /** Panel de Respi para este chat: borrador y consejos. `blocked` explica por qué no se puede enviar ahora. */
 export function AiDraft({ chatId, blocked, onUse, onWrite }: { chatId: string; blocked: string | undefined; onUse: (text: string) => void; onWrite: () => void }) {
-  const { data } = useDraft(chatId); const draft = data?.draft; const client = useQueryClient();
+  const { data } = useDraft(chatId); const asleep = useOrgSettings()?.respiOff; const draft = data?.draft; const client = useQueryClient();
   const ask = useServerFn(suggestReply); const send = useServerFn(sendAiDraft); const discard = useServerFn(discardAiDraft); const hold = useServerFn(holdAiDraft); const stop = useServerFn(stopAiCountdown); const toggle = useServerFn(setChatAi);
   const [busy, setBusy] = useState<'ask' | 'send' | 'other' | null>(null); const [instruction, setInstruction] = useState('');
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null); // Se descarta solo si llega otro borrador.
@@ -78,7 +79,7 @@ export function AiDraft({ chatId, blocked, onUse, onWrite }: { chatId: string; b
   const tip = draft && (draft.next || draft.missing.length > 0) && <p className="draft-guide"><Lightbulb size={13}/><span>{draft.next && <><strong>Cómo decirlo:</strong> {draft.next}</>}{draft.missing.length > 0 && <> <strong>Falta saber:</strong> {draft.missing.join(', ')}.</>}</span></p>;
   const view = () => {
     if (data?.off) return <div className="draft-ask"><span>Respi está en pausa en este chat.</span><Button variant="outline" size="sm" disabled={!!busy} onClick={() => void pause(true)}><Sparkles size={14}/>Activar</Button></div>;
-    if (!draft) return <div className="draft-ask"><Button variant="outline" size="sm" disabled={!!busy} onClick={() => void generate()}><Sparkles size={14}/>{busy === 'ask' ? 'Respi está escribiendo…' : 'Pedir borrador a Respi'}</Button></div>;
+    if (!draft) return <div className="draft-ask">{asleep && <span>Respi está apagada: no contesta sola.</span>}<Button variant="outline" size="sm" disabled={!!busy} onClick={() => void generate()}><Sparkles size={14}/>{busy === 'ask' ? 'Respi está escribiendo…' : 'Pedir borrador a Respi'}</Button></div>;
     if (draft.silent) return <div className="draft-silent"><div className="draft-alert" role="note"><CircleAlert size={14}/><span><strong>Este lo respondes tú.</strong> {draft.reason}</span><Button variant="ghost" size="icon" title="Quitar este aviso" aria-label="Quitar este aviso" disabled={!!busy} onClick={() => void run('other', () => discard({ data: { draftId: draft.id } }))}><X size={15}/></Button></div>{tip}</div>;
     if (hidden === draft.id) return <div className="draft-ask"><Button variant="outline" size="sm" onClick={() => setHidden('')}><Sparkles size={14}/>Ver borrador de Respi</Button>{counter}</div>;
     return <div className="draft-preview ai-draft">

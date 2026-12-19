@@ -3,14 +3,17 @@
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
-import { TYPE_LABEL } from './analysis/rules';
-import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AloneSettings, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type Provider, type Reply, type TrainingData, type Advice, type SignedAdvice } from './ai';
+import { inBusinessHours, TYPE_LABEL } from './analysis/rules';
+import { behaviour, DEFAULT_MODEL, MODELS, RESEARCH, type AloneSettings, type AutoSettings, type Behaviour, type ExampleInput, type KnowledgeInput, type NightSettings, type Provider, type Reply, type TrainingData, type Advice, type SignedAdvice } from './ai';
 import { adviceProof } from './advice-proof.server';
 import { isCase, MEDIA_CASE, waitMessage, type CaseKey } from './handoff';
 import { AiError, testKey } from './ai-providers.server';
 import { advise, investigate, decryptKeys, encryptKeys, findProfile, loadKeys, write, type Profile, type Turn } from './ai-writer.server';
 import { listProducts, productsForAi } from './inventory.server';
 import { readAlone, respiOf, saveAlone as storeAlone } from './ai-alone.server';
+import { readMode, storeNight, storeNightKey, storeOff, tryNight } from './ai-night.server';
+import { loadConfig } from './ingest.server';
+import { hoursText, nextOpen } from './night';
 import { sendMessage } from './send.server';
 import type { SendResult } from './send';
 
@@ -59,7 +62,7 @@ const toBehaviour = (p: Profile): Behaviour => ({
 
 export async function loadTraining(s: Session): Promise<TrainingData> {
   const { org, admin } = await trainer(s);
-  const [people, profiles, knowledge, examples, settings, alone, lines] = await Promise.all([
+  const [people, profiles, knowledge, examples, settings, alone, lines, mode, config] = await Promise.all([
     s.admin.from('profiles').select('id,full_name,active').eq('org_id', org).order('full_name'),
     s.admin.from('ai_training_profiles').select('*').eq('org_id', org).order('created_at'),
     s.admin.from('ai_knowledge_items').select('id,profile_id,kind,title,content,enabled').eq('org_id', org).neq('kind', 'inventory').order('title').limit(500),
@@ -67,6 +70,7 @@ export async function loadTraining(s: Session): Promise<TrainingData> {
     s.admin.from('org_settings').select('global_auto_send_enabled').eq('org_id', org).single(),
     readAlone(s.admin, org),
     s.admin.from('whatsapp_lines').select('id,display_name,phone,advisor_id,line_members(user_id)').eq('org_id', org).is('deleted_at', null).order('display_name'),
+    readMode(s.admin, org), loadConfig(s.admin, org),
   ]);
   check(people.error ?? profiles.error ?? knowledge.error ?? examples.error ?? settings.error ?? lines.error);
   const rows = profiles.data ?? [];
@@ -74,6 +78,7 @@ export async function loadTraining(s: Session): Promise<TrainingData> {
   check(versions.error);
   const keys = await Promise.all(rows.map((p) => decryptKeys(p.api_key_secret_ref).catch(() => ({} as Awaited<ReturnType<typeof decryptKeys>>))));
   const general = rows.find((p) => p.advisor_id === null && p.line_id === null);
+  const night = general ? keys[rows.indexOf(general)]!.night : undefined; const seconds = Math.floor(Date.now() / 1000);
   // Qué líneas tienen su propia clave de Groq para Respi. Nunca se devuelve la clave.
   const respiAt = rows.findIndex((p) => !!alone.advisorId && p.advisor_id === alone.advisorId);
   const lineKeys = respiAt >= 0 ? Object.keys(keys[respiAt]!.lines ?? {}) : [];
@@ -81,7 +86,7 @@ export async function loadTraining(s: Session): Promise<TrainingData> {
   const advisorOf = (profileId: string | null) => (profileId ? owner.get(profileId) ?? null : null);
   return {
     canSetKey: admin, serverKeys: { groq: !!process.env['GROQ_API_KEY'], nvidia: !!process.env['NVIDIA_API_KEY'] },
-    alone,
+    alone, off: mode.off, night: { ...mode.night, hasKey: !!night?.groq || !!night?.nvidia, closedNow: !inBusinessHours(seconds, config), opens: nextOpen(seconds, config)?.when ?? '', hours: hoursText(config) },
     lines: (lines.data ?? []).map((l) => ({ id: l.id, name: (l.display_name ?? l.phone ?? 'Línea').split(' · ')[0]!, owner: l.advisor_id, members: (l.line_members ?? []).map((m) => m.user_id), hasKey: lineKeys.includes(l.id) })),
     auto: { enabled: settings.data!.global_auto_send_enabled && general?.auto_send_enabled === true, minutes: Math.max(1, Math.round((general?.countdown_seconds ?? 300) / 60)), businessOnly: general?.auto_send_business_hours_only === true },
     people: (people.data ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name })),
@@ -155,6 +160,35 @@ export async function saveAuto(s: Session, auto: AutoSettings) {
   if (!auto.enabled) check((await s.admin.from('ai_drafts').update({ scheduled_send_at: NEVER }).eq('org_id', org).eq('status', 'pending')).error);
   await audit(s, org, 'ai_auto_send', org, { ...auto });
   return null;
+}
+
+/** El botón de Respi. Apagada, los mensajes llegan igual y el equipo puede pedir borradores, pero nada sale solo: ni de día ni de noche. */
+export async function savePower(s: Session, on: boolean) {
+  const { org, admin } = await trainer(s);
+  if (!admin) throw new AiError('Solo un administrador puede encender o apagar a Respi.');
+  await storeOff(s.admin, org, !on);
+  await audit(s, org, on ? 'ai_on' : 'ai_off', org, {});
+  return null;
+}
+export async function saveNight(s: Session, input: NightSettings) {
+  const { org, admin } = await trainer(s);
+  if (!admin) throw new AiError('Solo un administrador puede cambiar el modo noche.');
+  await storeNight(s.admin, org, input);
+  await audit(s, org, input.enabled ? 'ai_night_on' : 'ai_night_off', org, { lines: input.lines.length });
+  return null;
+}
+export async function saveNightKey(s: Session, key: string | null) {
+  const { org, admin } = await trainer(s);
+  if (!admin) throw new AiError('Solo un administrador puede cambiar la clave.');
+  const profile = await ensureProfile(s, org, null);
+  await storeNightKey(s.admin, profile, key);
+  await audit(s, org, key ? 'ai_key_saved' : 'ai_key_removed', profile.id, { provider: 'noche' });
+  return null;
+}
+export async function tryNightReply(s: Session, text: string) {
+  const { org } = await trainer(s);
+  const { reply, need, byAi } = await tryNight(s.admin, org, text);
+  return { reply, need, byAi };
 }
 
 /** Enciende o apaga «Respi atiende solo». */
