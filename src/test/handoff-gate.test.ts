@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptPick, CASE_KEYS, keepGoing, signalOf, wasFallback, type Pick } from '@/lib/handoff';
+import { acceptPick, CASE_KEYS, keepGoing, namedAdvisor, signalOf, wasFallback, type Pick } from '@/lib/handoff';
 
 const pick = (fresh: string, more: Partial<Pick> = {}): Pick => ({ fresh, intent: 'interesado', lastOut: '', offered: false, reason: '', missing: [], ...more });
 
@@ -68,5 +68,20 @@ describe('el pulso nunca se pasa del tiempo del puente', async () => {
     expect(PULSE_BUDGET).toBeLessThanOrEqual(90_000);
     expect(timeLeft({})).toBe(Infinity);
     expect(coolingDown('nadie', Date.now())).toBe(false);
+  });
+});
+
+describe('asesor que el cliente pide por su nombre', () => {
+  const people = [{ id: 'dan', full_name: 'Daniela Ruiz' }, { id: 'lil', full_name: 'Liliana Gómez' }, { id: 'res', full_name: 'Respi' }];
+  it('se le pasa a quien ya atiende esa línea', () => {
+    expect(namedAdvisor('quiero que me atienda Daniela', people, new Set(['dan']))).toBe('dan');
+  });
+  it('nombrar a alguien que no atiende la línea no le pasa nada', () => {
+    expect(namedAdvisor('quiero que me atienda Liliana', people, new Set(['dan']))).toBeNull();
+    expect(namedAdvisor('pásame con Liliana ya', people, new Set())).toBeNull();
+  });
+  it('no cuenta la propia cuenta de Respi ni un nombre dentro de otra palabra', () => {
+    expect(namedAdvisor('hablar con Respi', people, new Set(['res', 'dan']), 'res')).toBeNull();
+    expect(namedAdvisor('me gustan las danielas', people, new Set(['dan']))).toBeNull();
   });
 });

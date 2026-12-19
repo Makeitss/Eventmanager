@@ -4,7 +4,7 @@ import type { Json } from '@/integrations/supabase/types';
 import { ALONE_DEFAULT, aloneInput, type AloneSettings } from './ai';
 import { AiError } from './ai-providers.server';
 import { handOverBySystem } from './commerce.server';
-import { CASES, isCase, waitMessage, type CaseKey } from './handoff';
+import { CASES, isCase, namedAdvisor, waitMessage, type CaseKey } from './handoff';
 import { inBusinessHours } from './analysis/rules';
 import { loadConfig } from './ingest.server';
 import type { Session } from './ai.server';
@@ -101,23 +101,24 @@ export const pendingOf = (guidance: Json | null): Pending | null => {
   return { motivo: o['motivo'], borrador: typeof o['borrador'] === 'string' ? o['borrador'] : '', ...(typeof o['consejo'] === 'string' ? { consejo: o['consejo'] } : {}), ...(isCase(o['caso']) ? { caso: o['caso'] } : {}), ...(typeof o['para'] === 'string' ? { para: o['para'] } : {}) };
 };
 
-const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 /**
  * Quién recibe el chat según la guía: el supervisor, el servicio técnico o la gerente comercial si están elegidos,
  * el asesor que el cliente pidió por su nombre, o si no, el asesor de la línea.
  */
-export async function recipientFor(db: Client, a: On, lineHandoff: string, caseKey: CaseKey, chat: { id: string; org_id: string }) {
+export async function recipientFor(db: Client, a: On, lineHandoff: string, caseKey: CaseKey, chat: { id: string; org_id: string; line_id: string }) {
   const role = CASES[caseKey].to;
   if (role === 'supervisor' || role === 'tecnico' || role === 'comercial') return a.roles[role] ?? lineHandoff;
   if (role !== 'nombrado') return lineHandoff;
-  const [people, said] = await Promise.all([
+  const [people, said, line, members] = await Promise.all([
     db.from('profiles').select('id,full_name').eq('org_id', chat.org_id).eq('active', true),
     db.from('messages').select('body').eq('conversation_id', chat.id).eq('from_me', false).order('t', { ascending: false }).limit(3),
+    db.from('whatsapp_lines').select('advisor_id').eq('id', chat.line_id).maybeSingle(),
+    db.from('line_members').select('user_id').eq('line_id', chat.line_id),
   ]);
-  check(people.error ?? said.error);
-  const text = ` ${plain((said.data ?? []).map((m) => m.body ?? '').join(' '))} `;
-  const named = (people.data ?? []).find((p) => { const first = plain(p.full_name.split(/\s+/)[0] ?? ''); return p.id !== a.advisorId && first.length >= 3 && new RegExp(`[^a-z]${first}[^a-z]`).test(text); });
-  return named?.id ?? lineHandoff;
+  check(people.error ?? said.error ?? line.error ?? members.error);
+  // Un nombre escrito por el cliente no abre una línea: solo se le pasa a quien ya la atiende.
+  const attends = new Set([line.data?.advisor_id, ...(members.data ?? []).map((m) => m.user_id)].filter((id): id is string => !!id));
+  return namedAdvisor((said.data ?? []).map((m) => m.body ?? '').join(' '), people.data ?? [], attends, a.advisorId) ?? lineHandoff;
 }
 const ROLE_LABEL = { asesor: 'asesor de la línea', supervisor: 'supervisor', tecnico: 'servicio técnico', comercial: 'gerente comercial', nombrado: 'asesor que pidió el cliente' } as const;
 

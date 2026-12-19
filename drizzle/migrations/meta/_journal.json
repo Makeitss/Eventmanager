@@ -50,6 +50,13 @@
       "when": 1797700750765,
       "tag": "0006_lock_profile_org_and_task_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797712053413,
+      "tag": "0007_notes_change_needs_line_access",
+      "breakpoints": true
     }
   ]
 }
