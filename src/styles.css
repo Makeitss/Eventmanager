@@ -710,6 +710,109 @@ body { font-size: 14px; }
 .dark .respondo-public { --shadow-float: var(--shadow-on-night); --shadow-showcase: var(--shadow-on-night); }
 @media(prefers-reduced-motion:reduce) { .respondo-public .workspace-preview:hover,.respondo-public .respondo-primary:hover { transform: none; } }
 
+/* Public page: visual refinement (type scale, depth, motion). Structure and copy stay in public-page.tsx. */
+.respondo-public { --pub-ease: cubic-bezier(0.23, 1, 0.32, 1); font-size: 15px; -webkit-tap-highlight-color: transparent; }
+.respondo-public :is(h1, h2, h3) { text-wrap: balance; letter-spacing: -0.015em; }
+.respondo-public p { text-wrap: pretty; }
+.respondo-public :is(a, button, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 10px; }
+.respondo-public :is(a.inline-flex, .public-final a, .team-heading a) { transition: transform 160ms var(--pub-ease), box-shadow 200ms ease, background-color 200ms ease, color 200ms ease; }
+.respondo-public :is(a.inline-flex, .public-final a, .team-heading a):active { transform: scale(0.97); }
+/* Navigation */
+.respondo-public .public-nav nav { font-size: 14px; gap: 30px; }
+.respondo-public .public-nav nav a { position: relative; padding: 10px 0; transition: color 200ms ease; }
+.respondo-public .public-nav nav a::after { content: ''; position: absolute; left: 0; right: 0; bottom: 4px; height: 2px; border-radius: 2px; background: var(--primary); transform: scaleX(0); transform-origin: left; transition: transform 220ms var(--pub-ease); }
+@media (hover: hover) and (pointer: fine) { .respondo-public .public-nav nav a:hover::after { transform: scaleX(1); } }
+.respondo-public .public-actions a { font-size: 14px; }
+/* Hero */
+.respondo-public .hero-eyebrow, .respondo-public .section-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+.respondo-public .hero-eyebrow { padding: 7px 14px; border-radius: 999px; background: color-mix(in oklab, var(--primary) 8%, transparent); }
+.respondo-public .hero-headline { font-size: clamp(34px, 4.6vw, 58px); line-height: 1.05; letter-spacing: -0.025em; }
+.respondo-public .respondo-hero>p { font-size: 17px; line-height: 1.7; max-width: 560px; margin: 0 auto; }
+.respondo-public .hero-actions { gap: 14px; margin: 30px 0 18px; }
+.respondo-public .hero-actions a { font-size: 15px; padding-inline: 24px; border-radius: 999px; }
+.respondo-public .hero-trust { font-size: 13px; padding-bottom: 8px; }
+.respondo-public .brand-line-art { opacity: 0.7; }
+/* Benefits */
+.respondo-public .public-benefits { gap: 20px; padding: 36px 7%; }
+.respondo-public .public-benefits article { align-items: flex-start; gap: 16px; padding: 20px; border-radius: 16px; background: var(--card); border: 1px solid var(--border); transition: transform 220ms var(--pub-ease), box-shadow 220ms ease; }
+.respondo-public .public-benefits svg { box-sizing: content-box; width: 22px; height: 22px; padding: 11px; border-radius: 12px; background: var(--secondary); }
+.respondo-public .public-benefits h2 { font-size: 17px; }
+.respondo-public .public-benefits p { font-size: 14px; line-height: 1.55; margin-top: 4px; }
+@media (hover: hover) and (pointer: fine) { .respondo-public .public-benefits article:hover { transform: translateY(-3px); box-shadow: var(--shadow-touch); } }
+/* Sections */
+.respondo-public .public-section>h2, .respondo-public .showcase-heading h2, .respondo-public .team-heading h2, .respondo-public .public-final h2 { font-size: clamp(30px, 3.6vw, 46px); line-height: 1.1; letter-spacing: -0.02em; }
+.respondo-public .section-eyebrow { margin-bottom: 16px; }
+.respondo-public .step-index { font-size: 30px; }
+.respondo-public .public-steps svg { box-sizing: content-box; width: 24px; height: 24px; padding: 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-touch); transition: transform 240ms var(--pub-ease); }
+@media (hover: hover) and (pointer: fine) { .respondo-public .public-steps article:hover svg { transform: translateY(-3px) rotate(-4deg); } }
+.respondo-public .public-steps h3 { font-size: 20px; }
+.respondo-public .public-steps p { font-size: 15px; line-height: 1.6; }
+.respondo-public .scene-caption { font-size: 13px; }
+.respondo-public .hero-chat p { font-size: 14px; }
+.respondo-public .hero-chat small { font-size: 11px; }
+.respondo-public .showcase-heading>p, .respondo-public .team-heading p { font-size: 16px; line-height: 1.7; }
+.respondo-public .showcase-foot>span { font-size: 13px; }
+.respondo-public .showcase-foot a { font-size: 15px; }
+.respondo-public .workspace-preview { border-radius: 20px; transition: transform 400ms var(--pub-ease); }
+/* Team */
+.respondo-public .team-panel { border-radius: 20px; padding: 30px; }
+.respondo-public .team-panel-title { font-size: 13px; }
+.respondo-public .team-panel-title small { font-size: 11px; }
+.respondo-public .team-stats strong { font-size: 46px; letter-spacing: -0.02em; }
+.respondo-public .team-stats { gap: 16px; }
+.respondo-public .team-stats span { display: block; font-size: 13px; }
+.respondo-public .team-row>span:last-child { font-size: 12px; }
+.respondo-public .team-row { font-size: 13px; }
+/* FAQ */
+.respondo-public .public-faq details { padding: 0; }
+.respondo-public .public-faq summary { align-items: center; min-height: 64px; padding: 18px 4px; font-size: 17px; font-weight: 600; transition: color 200ms ease; }
+.respondo-public .public-faq summary::-webkit-details-marker { display: none; }
+.respondo-public .public-faq summary svg { flex-shrink: 0; color: var(--primary); transition: transform 240ms var(--pub-ease); }
+@media (hover: hover) and (pointer: fine) { .respondo-public .public-faq summary:hover { color: var(--primary); } }
+.respondo-public .public-faq details p { font-size: 15px; line-height: 1.75; margin: 0; padding: 0 44px 24px 4px; max-width: 70ch; }
+.respondo-public .public-faq details[open] p { animation: pub-fade 260ms var(--pub-ease); }
+/* Closing and footer */
+.respondo-public .public-final p { font-size: 17px; }
+.respondo-public .public-final div>span { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+.respondo-public .public-final a { font-size: 15px; padding-inline: 28px; border-radius: 999px; }
+.respondo-public .public-footer p { font-size: 14px; }
+.respondo-public .public-footer nav { font-size: 14px; gap: 26px; }
+.respondo-public .public-footer nav a { padding: 10px 0; color: var(--on-night-muted); transition: color 200ms ease; }
+@media (hover: hover) and (pointer: fine) { .respondo-public .public-footer nav a:hover { color: var(--on-night); } }
+.respondo-public .public-footer>small { font-size: 13px; padding-top: 22px; border-top: 1px solid var(--night-border); }
+/* Reveal on scroll: CSS only, on the compositor, nothing reserved or shifted. Browsers without scroll timelines show everything at once. */
+@keyframes pub-fade { from { opacity: 0; transform: translateY(6px); } }
+@keyframes pub-rise { from { opacity: 0; transform: translateY(28px); } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .respondo-public :is(.public-benefits article, .public-steps article, .hero-scene, .showcase-heading, .workspace-preview, .team-heading, .team-panel, .public-faq details, .public-final>div) { animation: pub-rise linear both; animation-timeline: view(); animation-range: entry 5% entry 45%; }
+    .respondo-public :is(.public-steps article:nth-child(2), .public-benefits article:nth-child(2)) { animation-range: entry 10% entry 50%; }
+    .respondo-public :is(.public-steps article:nth-child(3), .public-benefits article:nth-child(3)) { animation-range: entry 15% entry 55%; }
+    .respondo-public .public-steps article:nth-child(4) { animation-range: entry 20% entry 60%; }
+  }
+}
+@media (prefers-reduced-motion: reduce) { .respondo-public :is(.public-benefits article, .public-steps svg, a.inline-flex) { transform: none !important; } }
+/* Phones */
+@media (max-width: 600px) {
+  .respondo-public .respondo-hero>p { font-size: 16px; }
+  .respondo-public .hero-actions { flex-direction: column; align-items: stretch; padding: 0 8px; }
+  .respondo-public .public-benefits { padding: 24px 16px; gap: 12px; }
+  .respondo-public .public-benefits article { padding: 16px; }
+  .respondo-public .public-steps { grid-template-columns: 1fr; gap: 28px; }
+  .respondo-public .public-steps article { display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; }
+  .respondo-public .public-steps article::after { display: none; }
+  .respondo-public .public-steps .step-index { grid-row: span 3; align-self: start; }
+  .respondo-public .public-steps svg { margin: 0 0 10px; justify-self: start; }
+  .respondo-public .public-steps h3 { font-size: 18px; }
+  .respondo-public .public-steps p { margin-top: 6px; }
+  .respondo-public .public-faq summary { font-size: 16px; }
+  .respondo-public .public-faq details p { padding-right: 8px; }
+  .respondo-public .team-stats strong { font-size: 36px; }
+  .respondo-public .team-stats { grid-template-columns: repeat(3, auto); justify-content: space-between; }
+  .respondo-public .team-stats span { font-size: 12px; }
+  .respondo-public .public-footer nav { flex-wrap: wrap; justify-content: center; gap: 4px 22px; }
+}
+
 /* Dashboard */
 .dashboard-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; font-size: 12px; }
 .dashboard-filters label { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
