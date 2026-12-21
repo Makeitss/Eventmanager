@@ -58,9 +58,18 @@ const TOPIC = new RegExp(`\\b(?:${TOPICS.join('|')})\\b`);
 const isTech = (t: string) => TECH.test(t) || kindsAsked(t).length > 0 || modelsIn(t).length > 0;
 interface Found { /** Lo que pidió, en sus palabras. */ thing: string; /** No pide un producto: es un tema ajeno. */ topic?: boolean; /** También pidió algo de tecnología en el mismo mensaje. */ mixed: boolean }
 /** Lo que pidió y no tiene nada que ver con la tienda, o null. `ours`: lo último que le escribimos. */
+/** Un vehículo («moto g» o «moto edge» son celulares). */
+const VEHICLE = /\b(?:carros?|camionetas?|moto(?!\s+(?:g|e|x|edge|razr)\d*\b)s?|motocicletas?|camion(?:es)?|buses|bus|busetas?|vehiculos?|automovil(?:es)?|captiva|duster|logan|sandero|stepway|twingo|kwid|corolla|hilux|fortuner|yaris|vitara|picanto|sportage|tucson|creta|aveo|cherokee|wrangler|nmax|chevrolet|renault|toyota|nissan|hyundai|kia|ford|mazda|suzuki|volkswagen|jeep|yamaha|bajaj|akt)\b/g;
+/** Una pieza o un arreglo del vehículo. */
+const PART = /\b(?:repuestos?|respuestos?|piezas?|partes?|exh?ostos?|escapes?|mofles?|silenciador|amortiguador(?:es)?|frenos?|radiador|embrague|clutch|caja de cambios|bomper|parachoques|farolas?|stops?|parabrisas|retrovisor(?:es)?|rines?|llantas?|neumaticos?|aceite|filtros?|bujias?|correas?|motor|culata|carburador|alternador|tapiceria|polarizado|latoneria|pintura|kit de arrastre|guardabarros|manubrio|mantenimiento|revision tecnomecanica|tecnomecanica|soat)\b/g;
+/** Tecnología para el vehículo: sí es de la tienda. */
+const CAR_TECH = /\b(?:cargador(?:es)?|soportes?|holder|gps|camaras?|dashcam|radio|pantallas?|parlantes?|android auto|carplay|bluetooth|adaptador(?:es)?|cables?|celular(?:es)?|tablets?|transmisor|usb|alarma|rastreador|localizador)\b/;
+
 export function foreignIn(fresh: string, ours = ''): Found | null {
   const lines = plain(fresh).split('\n').map(spell);
   for (const line of lines) {
+    // «Un repuesto para la camioneta», «pastillas de freno para la moto»: piezas o arreglos de un vehículo no son de la tienda.
+    if (line.match(VEHICLE) && line.match(PART) && !CAR_TECH.test(line)) return { thing: 'repuestos de vehículo', mixed: isTech(lines.join('\n').replace(VEHICLE, ' ').replace(PART, ' ')) };
     const topic = TOPIC.exec(line);
     if (topic) return { thing: topic[0], topic: true, mixed: isTech(lines.join('\n').replace(topic[0], ' ')) };
     const m = WANTED.exec(line) ?? ((ABOUT_HIM.test(plain(ours)) || (/\bpara que\b/.test(plain(ours)) && !/\bbusca(?:s|ndo)\b/.test(plain(ours)))) ? null : BARE.exec(line)), bike = m ? null : BIKE.exec(line);
@@ -77,7 +86,7 @@ export function foreignIn(fresh: string, ours = ''): Found | null {
   return null;
 }
 /** Palabras de la tienda, de comprar o de conversar con ella: si aparece alguna, el mensaje puede ser de aquí. */
-const OURS = /\b(?:equipos?|productos?|precios?|cotiz\w*|compr[ae]\w*|pedidos?|envi\w*|domicilios?|garantias?|facturas?|tienda|local|sede|direccion|ubica\w*|horarios?|abren|abierto|cierran|atienden|asesor\w*|pag(?:o|ar|ue|os)|transfer\w*|nequi|daviplata|addi|cuotas?|credito|financ\w*|descuentos?|rebaja|promocion\w*|color(?:es)?|modelos?|referencias?|es[eo]s?|esa|esas|est[eao]s?|aquel|primer\w*|segund\w*|pulgadas?|azul|negr[oa]|blanc[oa]|verde|rosad[oa]|gris|dorad[oa]|morad[oa]|roj[oa]|servicio tecnico|tecnic\w*|alexa|drones?|drone|gigas?|gb|capacidad|nuev[oa]s?|usad[oa]s?|segunda|original(?:es)?|sellad[oa]s?|disponib\w*|stock|catalogo|inventario|accesorios?|repuestos?|cambio|parte de pago|vacantes?|trabaj\w*|empleo|hoja de vida|proveedor\w*|mayor(?:ista)?|distribu\w*|alianza|persona|humano|ayuda|informacion|info|gracias|hola|buen[oa]s?|fotos?|videos?|jugar|estudi\w*|universidad|oficina|negocio|empresa|diario|regalo|excel|word|office|redes|netflix|cuanto|cual|opciones?|interesa|economic\w*|barat\w*|car[oa]s?|presupuesto|millon\w*|mil)\b/;
+const OURS = /\b(?:gps|rastreador\w*|dashcam|equipos?|productos?|precios?|cotiz\w*|compr[ae]\w*|pedidos?|envi\w*|domicilios?|garantias?|facturas?|tienda|local|sede|direccion|ubica\w*|horarios?|abren|abierto|cierran|atienden|asesor\w*|pag(?:o|ar|ue|os)|transfer\w*|nequi|daviplata|addi|cuotas?|credito|financ\w*|descuentos?|rebaja|promocion\w*|color(?:es)?|modelos?|referencias?|es[eo]s?|esa|esas|est[eao]s?|aquel|primer\w*|segund\w*|pulgadas?|azul|negr[oa]|blanc[oa]|verde|rosad[oa]|gris|dorad[oa]|morad[oa]|roj[oa]|servicio tecnico|tecnic\w*|alexa|drones?|drone|gigas?|gb|capacidad|nuev[oa]s?|usad[oa]s?|segunda|original(?:es)?|sellad[oa]s?|disponib\w*|stock|catalogo|inventario|accesorios?|repuestos?|cambio|parte de pago|vacantes?|trabaj\w*|empleo|hoja de vida|proveedor\w*|mayor(?:ista)?|distribu\w*|alianza|persona|humano|ayuda|informacion|info|gracias|hola|buen[oa]s?|fotos?|videos?|jugar|estudi\w*|universidad|oficina|negocio|empresa|diario|regalo|excel|word|office|redes|netflix|cuanto|cual|opciones?|interesa|economic\w*|barat\w*|car[oa]s?|presupuesto|millon\w*|mil)\b/;
 const ASKS = new RegExp(`\\b${VERB}`);
 /**
  * No se reconoce como tecnología ni como tema de la tienda, y tampoco está en la lista de lo ajeno. No se niega ni se
