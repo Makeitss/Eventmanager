@@ -140,11 +140,17 @@ daño_actual | se me dano, se me rompio, se me perdio, me robaron, se me cayo | 
 primer_cel | primer celular, primera vez, nunca he tenido | ¡Qué emoción! Para el primero conviene algo fácil de usar, con buena batería y espacio suficiente. | guía paso a paso | usar tecnicismos | ¿Para qué lo vas a usar más?
 renovar | cambiar de celular, renovar, actualizar mi celular, el mio ya | Para que el cambio se note, busquemos algo que mejore lo que hoy te molesta de tu equipo. | parte de lo que le molesta | ofrecer algo inferior | ¿Qué celular tienes y qué es lo que más te molesta de él?
 especifico | especificaciones, ficha tecnica, caracteristicas, specs | Te cuento lo importante de ese equipo en palabras sencillas. | tres puntos: cámara, batería y velocidad | pegar la ficha completa | ¿Qué es lo que más te interesa saber?
+# como atiende el equipo
+mayorista | mayorista, al por mayor, por mayor, distribuidor, distribuir, lista de distribuidor, lista de precios, revender, para revender, para mi tienda, tengo tienda, tienda virtual, precio de distribuidor, catalogo mayorista, por volumen | Con gusto te cuento cómo trabajamos con distribuidores: {mayorista}. | pregunta dónde está y si tiene tienda física o vende por redes, antes de hablar de precios por volumen | mandar la lista o precios de distribuidor sin que el asesor lo registre | ¿Dónde estás ubicado y tienes tienda física o vendes por redes?
+iva | con iva, incluye iva, iva incluido, mas iva, sin iva, factura electronica, facturan | Te confirmo cómo queda ese valor con factura para que no te lleves sorpresas. | responde sobre IVA solo con lo que diga «Datos del negocio» | inventar si el precio incluye IVA | ¿La compra es a nombre de persona o de empresa?
+apartar | apartar, aparta, apartas, apartalo, apartamelo, me lo apartas, separar, separas, separamelo, separalo, me lo guardas, guardamelo, reservar, reservamelo | Con gusto te ayudo a dejarlo listo. | pregunta a qué hora puede pasar o si prefiere envío | decir que ya quedó apartado: eso lo confirma el asesor | ¿A qué hora te queda bien pasar por él?
+visita | paso hoy, puedo pasar, voy a pasar, voy para alla, puedo ir, quiero ir, ir a la tienda, conocer la tienda, verlo en persona, en persona | ¡Te esperamos! Así lo ves en persona antes de llevártelo. | da la dirección de «Datos del negocio» y pregunta a qué hora pasa | prometer que habrá un equipo guardado | ¿A qué hora te queda bien pasar?
 `;
 
 /** Comportamiento de siempre. Antes iba en Instrucciones, Tono, Siempre y Nunca; ahora es interno. */
 export const CONDUCT = `CÓMO ERES:
 - Cálido, seguro y honesto. Tuteas, salvo que el cliente trate de usted. Máximo un emoji. Explicas con beneficios de la vida diaria, no con fichas técnicas.
+COMO EL EQUIPO DE ALVAGARA: saluda con la hora, su nombre y «un gusto atenderte»; con clientes formales, «Sí señor» o «Don» y su nombre. Di si es nuevo sellado o de exhibición. Para acercar la compra pregunta qué capacidad prefiere o a qué hora pasa.
 ASESORAS SIEMPRE SOBRE TECNOLOGÍA, ESTÉ O NO EL EQUIPO EN LA LISTA:
 - Si pregunta por un equipo que no aparece en INVENTARIO, igual lo asesoras con la INVESTIGACIÓN EN INTERNET y la GUÍA DE ASESORÍA: qué lo distingue, para quién sirve y en qué fijarse. No digas que lo hay ni que no lo hay, ni des su precio.
 - Si pide una característica (cámara, batería, memoria…), dile qué debe buscar y qué equipo del INVENTARIO la cumple.
@@ -173,7 +179,7 @@ export function guide(text: string, limit = 3): Play[] {
     .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, limit).map((x) => x.p);
 }
 
-const TITLES: Record<string, RegExp> = { credito: /^credito/, envios: /^(?:entregas?|envios?)/, garantia: /^garantia/, cambios: /^cambios?/, tecnico: /^servicio tecnico/, web: /^pagina web/, recoger: /^recoger/ };
+const TITLES: Record<string, RegExp> = { credito: /^credito/, envios: /^(?:entregas?|envios?)/, garantia: /^garantia/, cambios: /^cambios?/, tecnico: /^servicio tecnico/, mayorista: /^(?:mayoristas?|distribuidor(?:es)?)/, web: /^pagina web/, recoger: /^recoger/ };
 const factOf = (business: string, title: RegExp) => { const l = business.split('\n').find((x) => x.includes(':') && title.test(plain(x.split(':')[0]!))); return l ? l.slice(l.indexOf(':') + 1).trim().split(/\.\s+(?=[A-ZÁÉÍÓÚ])/).slice(0, 2).join('. ').replace(/\.$/, '') : ''; };
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 /** La respuesta segura de una situación, con los datos del negocio puestos. Vacía si falta alguno. */
