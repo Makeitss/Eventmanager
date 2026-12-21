@@ -1,4 +1,5 @@
 // Redacta la respuesta de Respi. Solo servidor. Da precios únicamente con etiquetas que el código cambia por el valor del inventario, y si no sabe algo propone un mensaje que no lo afirma, para que lo revise una persona.
+import { wholesale } from './quick-replies';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
@@ -510,6 +511,10 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
     tip = wish.missing ? `Confírmale el precio del ${wish.missing} y para cuándo lo consigues.` : `Pídele los datos para cotizarle ${wish.outside || wish.kinds.join(', ').toLowerCase()}.`;
     return result(holding(customer?.name ?? ''), `${CASES[person].label}. El cliente pide el precio de ${wish.missing || wish.outside || wish.kinds.join(', ').toLowerCase()}.`, person);
   }
+  // Venta al por mayor: las respuestas rápidas del dueño salen al instante; la cotización, un descuento o un mejor precio los ve una persona.
+  const bulk = !forced && turns.at(-1)?.out === false && !signalOf(fresh) ? wholesale(fresh, turns) : null;
+  if (bulk?.handoff) { tip = 'Prepárale la cotización de distribuidor con las referencias y cantidades que pidió.'; byCode = 'mayorista: lo cotiza una persona'; return result(holding(customer?.name ?? ''), `${CASES.mayorista.label}. Pide cotizar al por mayor, un descuento o un mejor precio.`, 'mayorista'); }
+  if (bulk?.reply && !sent.includes(bulk.reply)) { byCode = 'respuesta rápida de mayorista, sin gastar la IA'; return result(greet && !/^¡hola/i.test(bulk.reply) ? `Hola, ${greet}. ${bulk.reply}` : bulk.reply, ''); }
   // Lo que sale si la IA no responde o no pasa los controles: los productos que pidió, con su precio, escritos por el código.
   const ready = () => {
     const o = { name: customer?.name || nameSaid(turns.filter((x) => !x.out).map((x) => x.body).join('\n')), greet, fresh, business, shown: lastOut, tone: wish.focus ? [...turns].reverse().filter((x) => !x.out).map((x) => toneOf(wish.focus!, x.body)).find(Boolean) ?? '' : '', advice: ASKS_ADVICE.test(fresh) };

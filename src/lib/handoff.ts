@@ -49,7 +49,7 @@ export const CASES = {
   financiera: { label: 'Problema con la financiera', kind: 'POSVENTA', to: 'asesor', urgent: true, wait: 'normal', moment: 'inmediato', signal: '«me están cobrando una cuota que no es», «no me llegó el estado de cuenta»' },
   factura: { label: 'Problema con la factura', kind: 'POSVENTA', to: 'asesor', urgent: true, wait: 'normal', moment: 'inmediato', signal: '«no me llegó la factura», «la factura salió mal»' },
   // 5. Al confirmar el caso: primero una o dos preguntas.
-  mayorista: { label: 'Mayorista', kind: 'VENTA', to: 'comercial', urgent: false, wait: 'mayorista', moment: 'confirmar', signal: '«precios para revender», «lista de distribuidor», «¿cuál es el mínimo?»', ask: 'cuántas unidades compra al mes y en qué ciudad está' },
+  mayorista: { label: 'Mayorista', kind: 'VENTA', to: 'comercial', urgent: false, wait: 'mayorista', moment: 'confirmar', signal: '«precios para revender», «lista de distribuidor», «¿cuál es el mínimo?»', ask: 'qué referencias y cantidades quiere cotizar' },
   credito: { label: 'Crédito con problema', kind: 'VENTA', to: 'asesor', urgent: false, wait: 'normal', moment: 'confirmar', signal: '«no tengo Vanti», «no soy titular», «estoy reportado», «no me alcanza el cupo», «me negaron el crédito»', ask: 'qué equipo quiere y cuánto puede dar de inicial' },
   extranjero: { label: 'Cliente extranjero', kind: 'VENTA', to: 'asesor', urgent: false, wait: 'normal', moment: 'confirmar', signal: '«tengo PPT», «soy venezolano»', ask: 'qué documento tiene y si quiere crédito o contado' },
   documentos: { label: 'Envió documentos personales', kind: 'VENTA', to: 'asesor', urgent: false, wait: 'normal', moment: 'inmediato', signal: 'foto de cédula, recibo de servicios o desprendible de pago: Respi no los revisa' },
@@ -177,7 +177,7 @@ const EVIDENCE: Partial<Record<CaseKey, { test: (s: string) => boolean }>> = {
 };
 /** Para los casos «al confirmar»: la pregunta de la guía ya se hizo en el último mensaje del negocio. */
 const ASKED: Partial<Record<CaseKey, RegExp>> = {
-  mayorista: /unidades|cu[aá]nt[oa]s|ciudad/i, credito: /inicial|qu[eé] equipo|cu[aá]l/i, extranjero: /documento|contado|cr[eé]dito/i,
+  mayorista: /unidades|cu[aá]nt[oa]s|ciudad|referencias|cantidades/i, credito: /inicial|qu[eé] equipo|cu[aá]l/i, extranjero: /documento|contado|cr[eé]dito/i,
   descuento: /cu[aá]nto|propon|presupuesto|qu[eé] equipo/i, parte_pago: /fotos?|bater[ií]a|qu[eé] equipo|modelo/i, envio: /ciudad|qu[eé] equipo|d[oó]nde/i,
   competencia: /tienda|versi[oó]n|d[oó]nde/i, especial: /modelo|para cu[aá]ndo|exact/i, empresa: /unidades|empresa|cu[aá]nt[oa]s|datos|nit/i,
 };
