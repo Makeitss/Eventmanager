@@ -45,6 +45,76 @@ export type Database = {
         }
         Relationships: []
       }
+      ad_reviews: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          duration: number
+          filename: string
+          form: NonNullable<Json>
+          id: string
+          is_partial: boolean
+          media_type: string
+          org_id: string
+          periods: NonNullable<Json>
+          report: NonNullable<Json>
+          score: number
+          summary: NonNullable<Json>
+          thumb: string | null
+          whatsapp_ad: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          duration?: number
+          filename: string
+          form: NonNullable<Json>
+          id?: string
+          is_partial?: boolean
+          media_type: string
+          org_id: string
+          periods?: NonNullable<Json>
+          report: NonNullable<Json>
+          score: number
+          summary: NonNullable<Json>
+          thumb?: string | null
+          whatsapp_ad?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          duration?: number
+          filename?: string
+          form?: NonNullable<Json>
+          id?: string
+          is_partial?: boolean
+          media_type?: string
+          org_id?: string
+          periods?: NonNullable<Json>
+          report?: NonNullable<Json>
+          score?: number
+          summary?: NonNullable<Json>
+          thumb?: string | null
+          whatsapp_ad?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_reviews_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_reviews_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_classifications: {
         Row: {
           at_last_t: string | null
