@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const calls: unknown[] = []; let replies: unknown[] = [];
 vi.mock('@tanstack/react-start', () => ({ useServerFn: (f: unknown) => f, createServerFn: () => ({ middleware: () => ({ validator: () => ({ handler: () => null }), handler: () => null }) }) }));
+vi.mock('@/components/crm/monitor-settings', () => ({ MonitorSettings: () => null })); // Tiene sus propias pruebas.
 vi.mock('@/lib/admin.functions', () => ({ saveOrgSettings: vi.fn(), getRetention: async () => ({ ok: true, data: { days: 400, count: 0 } }), purgeOldChats: vi.fn(), countCustomers: async () => ({ ok: true, data: { count: 42 } }), resetCustomers: async (x: { data: unknown }) => { calls.push(x.data); return replies.shift(); } }));
 let role = 'admin';
 vi.mock('@/lib/crm/auth', () => ({ useAuth: () => ({ user: { id: 'u' }, role }) }));

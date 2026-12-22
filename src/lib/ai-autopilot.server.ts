@@ -9,6 +9,7 @@ import { handOff, handoffFor, loadAlone, pendingOf, planHandOff, sendTime } from
 import { isNightDraft, nightDrafts, nightNow, readMode, REDRAFT } from './ai-night.server';
 import { takeForRespi } from './commerce.server';
 import { learn } from './ai-learn.server';
+import { reviewPending } from './monitor.server';
 import { inBusinessHours } from './analysis/rules';
 import { loadConfig, type IngestLine } from './ingest.server';
 import { canQuote } from './inventory';
@@ -45,9 +46,11 @@ function check(error: { message: string } | null) {
 }
 
 export async function tick(db: Client, line: IngestLine, now = Date.now()): Promise<{ more: boolean }> {
-  if ((await pausedLines(db, line.org_id)).includes(line.id)) return { more: false }; // Respi en pausa en esta línea.
+  // Revisar chats no es contestarlos: funciona aunque Respi esté apagada o en pausa.
+  const quiet = async () => { await reviewPending(db, line, now + PULSE_BUDGET, now); return { more: false }; };
+  if ((await pausedLines(db, line.org_id)).includes(line.id)) return quiet(); // Respi en pausa en esta línea.
   const mode = await readMode(db, line.org_id);
-  if (mode.off) return { more: false }; // Respi apagada: los mensajes llegan, pero no contesta.
+  if (mode.off) return quiet(); // Respi apagada: los mensajes llegan, pero no contesta.
   const [settings, general, alone, owner] = await Promise.all([
     db.from('org_settings').select('global_auto_send_enabled,global_send_kill_switch').eq('org_id', line.org_id).maybeSingle(),
     findProfile(db, line.org_id, null),
@@ -68,6 +71,7 @@ export async function tick(db: Client, line: IngestLine, now = Date.now()): Prom
   if (ctx.night) {
     const r = await nightDrafts(db, { ...line, advisor: owner.data!.advisor_id, members: (owner.data!.line_members ?? []).map((m) => m.user_id) }, now, ctx.deadline);
     if (ctx.deadline - Date.now() > 20_000) await sendDue(db, ctx, Date.now());
+    if (!r.more) await reviewPending(db, line, ctx.deadline, now);
     return r;
   }
   const done = general?.enabled === false ? { more: false } : await draftWaiting(db, ctx, auto ? general!.countdown_seconds : null, general?.auto_send_business_hours_only === true, now);
@@ -75,6 +79,7 @@ export async function tick(db: Client, line: IngestLine, now = Date.now()): Prom
   if ((auto || solo) && ctx.deadline - Date.now() > 20_000) await sendDue(db, ctx, Date.now());
   // Una vez por hora, Respi aprende de lo que el equipo hizo bien (ai-learn.server.ts). Solo si sobra tiempo.
   if ((auto || solo) && ctx.deadline - Date.now() > 20_000) await learn(db, line.org_id, now);
+  if (!done.more) await reviewPending(db, line, ctx.deadline, now); // Con la revisión automática encendida, cuando no hay a quién contestar.
   return done;
 }
 /** deadline: hora (ms) en que el pulso tiene que haber respondido al puente. */

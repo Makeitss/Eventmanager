@@ -9,7 +9,10 @@ import { fmtSecs } from '@/lib/analysis/rules';
 import { lineTrouble } from '@/lib/crm/alerts';
 import { useAuth } from '@/lib/crm/auth';
 import { useLines, useOrgSettings } from '@/lib/crm/data';
-import { type LineTotals } from '@/lib/report';
+import type { Only } from '@/lib/admin';
+import { shortDate } from '@/lib/crm/commerce';
+import { type AdRow, type LineTotals } from '@/lib/report';
+import { MonitorChats } from './monitor-chats';
 import { ExportDialog } from './export-dialog';
 
 const day = (daysAgo = 0) => new Date(Date.now() - 5 * 3_600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10);
@@ -28,10 +31,21 @@ const MEANING = {
   'Fuera de tiempo': 'Respuestas que superaron el límite de atención (SLA).',
   'Llamadas perdidas': 'Llamadas del cliente que nadie contestó.',
 } as const;
+/** Más datos de las tablas, solo para el glosario. */
+const TERMS = {
+  Mayoristas: 'El cliente habló de revender, de comprar por cantidad o de su negocio. El mensaje del anuncio no cuenta.',
+  Llamadas: 'Las que hizo el cliente y las que hizo el equipo.',
+  'Última señal': 'Cuándo dio señales por última vez la conexión de esa línea con WhatsApp.',
+  'Venta cerrada': 'El cliente dijo que pagó o recibió, o el equipo confirmó el pago, la factura o el envío. También se puede poner a mano.',
+  'Resultados por anuncio': 'Clientes que empezaron a escribir en el periodo, según el mensaje del anuncio que tocaron. Una venta posterior cuenta para su anuncio.',
+} as const;
+/** Lo que se puede tocar en los indicadores para ver esos chats abajo. */
+const OPENS: Partial<Record<keyof typeof MEANING, Only>> = { Conversaciones: 'all', Nuevas: 'fresh', 'Esperando ahora': 'waiting', 'Sin leer ahora': 'unread', Frías: 'cold', 'Fuera de tiempo': 'late', 'Llamadas perdidas': 'missed' };
 
 export function Dashboard() {
   const { user, profileReady, role } = useAuth(); const lines = useLines(); const org = useOrgSettings(); const load = useServerFn(getDashboard);
-  const [range, setRange] = useState<RangeInput>(() => ({ from: day(6), to: day(), lineId: null })); const [exporting, setExporting] = useState(false);
+  const [range, setRange] = useState<RangeInput>(() => ({ from: day(6), to: day(), lineId: null })); const [exporting, setExporting] = useState(false); const [only, setOnly] = useState<Only>('all');
+  const show = (o: Only) => { setOnly(o); document.getElementById('conversaciones')?.scrollIntoView({ block: 'start' }); };
   const parsed = rangeInput.safeParse(range);
   const query = useQuery({
     queryKey: ['crm-dashboard', user?.id, range], enabled: !!user && profileReady && parsed.success, refetchInterval: 120_000, placeholderData: keepPreviousData,
@@ -54,22 +68,33 @@ export function Dashboard() {
     {!parsed.success && <p role="alert" className="form-error">{parsed.error.issues[0]?.message}</p>}
     {query.error ? <p role="alert">{query.error.message}</p> : !report || !t ? <p>Cargando…</p> : <>
       {query.data?.partial && <p className="settings-message">Hay más datos de los que se pueden sumar de una vez. Elige un periodo más corto o una línea para ver cifras completas.</p>}
-      <dl className="kpi-grid">{kpis.map(([label, value]) => <div key={label} title={MEANING[label]}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <dl className="kpi-grid">{kpis.map(([label, value]) => <div key={label} title={MEANING[label]}><dt>{label}</dt><dd>{OPENS[label] ? <button type="button" aria-label={`${label}: ${value}. Ver estos chats`} onClick={() => show(OPENS[label]!)}>{value}</button> : value}</dd></div>)}</dl>
       <div className="chart-pair"><HourChart title="Clientes nuevos por hora" values={report.freshByHour} unit="clientes nuevos"/><HourChart title="Chats respondidos por hora" values={report.answeredByHour} unit="chats respondidos"/></div>
       <div className="chart-pair"><BarList title="Etapas" rows={report.stages}/><BarList title="Temas" rows={report.topics}/></div>
+      <div className="chart-pair"><BarList title="Modelos más pedidos" rows={report.models}/><div className="chart-stack"><BarList title="Formas de pago" rows={report.payments}/><BarList title="Ciudades" rows={report.cities}/></div></div>
       <h2 className="section-title">Por línea</h2>
-      <LineTable rows={lines.filter((l) => report.lines[l.id]).map((l) => ({ id: l.id, name: l.name, totals: report.lines[l.id]!, trouble: lineTrouble(l, org?.alerts.staleLineMinutes ?? 30, Date.now()) ?? (l.lastBeat ? null : 'Sin vincular') }))}/>
+      <LineTable rows={lines.filter((l) => report.lines[l.id]).map((l) => ({ id: l.id, name: l.name, totals: report.lines[l.id]!, beat: l.lastBeat, trouble: lineTrouble(l, org?.alerts.staleLineMinutes ?? 30, Date.now()) ?? (l.lastBeat ? null : 'Sin vincular') }))}/>
+      {query.data && query.data.ads.length > 0 && <><h2 className="section-title">Resultados por anuncio</h2><AdTable rows={query.data.ads}/></>}
+      {parsed.success && <MonitorChats key={JSON.stringify(range)} range={range} only={only} onOnly={setOnly}/>}
       {query.data && <p className="respi-summary"><strong>Respi en este periodo:</strong> {number(query.data.drafts.approved)} borradores enviados sin cambios, {number(query.data.drafts.edited)} editados, {number(query.data.drafts.auto)} enviados por el contador, {number(query.data.drafts.discarded)} descartados y {number(query.data.drafts.silent)} veces prefirió no contestar.</p>}
-      <details className="glossary"><summary>¿Qué significa cada dato?</summary><dl>{Object.entries(MEANING).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><p>Los tiempos de respuesta, las respuestas fuera de tiempo y las llamadas se cuentan sobre toda la conversación, no solo sobre el periodo.</p></details>
+      <details className="glossary"><summary>¿Qué significa cada dato?</summary><dl>{Object.entries({ ...MEANING, ...TERMS }).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><p>Los tiempos de respuesta, las respuestas fuera de tiempo y las llamadas se cuentan sobre toda la conversación, no solo sobre el periodo.</p></details>
     </>}
     {exporting && <ExportDialog range={range} onClose={() => setExporting(false)}/>}
   </main>;
 }
 
-function LineTable({ rows }: { rows: { id: string; name: string; totals: LineTotals; trouble: string | null }[] }) {
-  return <div className="table-scroll"><table className="crm-table"><thead><tr><th>Línea</th><th>Conversaciones</th><th>Nuevas</th><th>Esperando</th><th>Frías</th><th>Mayoristas</th><th>1.ª respuesta</th><th>Promedio</th><th>Fuera de tiempo</th><th>Mensajes recibidos / enviados</th><th>Estado</th></tr></thead><tbody>
-    {rows.map(({ id, name, totals: t, trouble }) => <tr key={id}><td><strong>{name}</strong></td><td>{t.chats}</td><td>{t.fresh}</td><td>{t.waiting}</td><td>{t.cold}</td><td>{t.wholesale}</td><td>{time(t.firstResponse)}</td><td>{time(t.response)}</td><td>{t.breaches}</td><td>{t.received} / {t.sent}</td><td>{trouble ? <span className="line-trouble">{trouble}</span> : <span className="online-label">Al día</span>}</td></tr>)}
-    {!rows.length && <tr><td colSpan={11}>No hay líneas.</td></tr>}
+function LineTable({ rows }: { rows: { id: string; name: string; totals: LineTotals; beat: string | null; trouble: string | null }[] }) {
+  return <div className="table-scroll"><table className="crm-table"><thead><tr><th>Línea</th><th>Conversaciones</th><th>Nuevas</th><th>Sin leer</th><th>Esperando</th><th>Frías</th><th>Mayoristas</th><th>1.ª respuesta</th><th>Promedio</th><th>Fuera de tiempo</th><th>Llamadas del cliente / equipo</th><th>Mensajes recibidos / enviados</th><th>Estado</th></tr></thead><tbody>
+    {rows.map(({ id, name, totals: t, beat, trouble }) => <tr key={id}><td><strong>{name}</strong></td><td>{t.chats}</td><td>{t.fresh}</td><td>{t.unread}</td><td>{t.waiting}</td><td>{t.cold}</td><td>{t.wholesale}</td><td>{time(t.firstResponse)}</td><td>{time(t.response)}</td><td>{t.breaches}</td><td>{t.callsIn} / {t.callsOut}{t.missedCalls > 0 && <small>{t.missedCalls} sin contestar</small>}</td><td>{t.received} / {t.sent}</td><td>{trouble ? <span className="line-trouble">{trouble}</span> : <span className="online-label">Al día</span>}{beat && <small>Última señal: {shortDate(beat)}</small>}</td></tr>)}
+    {!rows.length && <tr><td colSpan={13}>No hay líneas.</td></tr>}
+  </tbody></table></div>;
+}
+
+/** Qué anuncio trae compradores de verdad: solo cifras, por semana. */
+function AdTable({ rows }: { rows: AdRow[] }) {
+  const week = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return <div className="table-scroll"><table className="crm-table"><thead><tr><th>Anuncio</th><th>Semana del</th><th>Clientes nuevos</th><th>Siguieron escribiendo</th><th>Mayoristas</th><th>Cotizados o más</th><th>En financiación</th><th>Visitas</th><th>Ventas</th><th>Sin respuesta</th><th>1.ª respuesta (mediana)</th></tr></thead><tbody>
+    {rows.map((r) => <tr key={`${r.week}${r.ad}`}><td><strong>{r.ad}</strong></td><td>{week(r.week)}</td><td>{r.chats}</td><td>{r.kept}</td><td>{r.wholesale}</td><td>{r.quoted}</td><td>{r.credit}</td><td>{r.visits}</td><td>{r.sales}</td><td>{r.silent}</td><td>{r.firstReply === null ? '—' : time(r.firstReply * 60)}</td></tr>)}
   </tbody></table></div>;
 }
 

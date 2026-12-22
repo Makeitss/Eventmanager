@@ -132,8 +132,13 @@ export const SIGNALS: [CaseKey, RegExp][] = [
   ['visita', /\b(?:voy|paso|pasar[eé]|ir[eé]) (?:hoy|ma[ñn]ana|ahorita|para all[aá]|en un rato|esta tarde|el (?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo))|(?:hoy|ma[ñn]ana|ahorita|esta tarde) (?:paso|voy|me paso|caigo)\b|\bya voy\b|voy saliendo|ag[eé]nd(?:a|e)me|ag[eé]ndame|puedo ir (?:hoy|ma[ñn]ana|el)/i],
   ['elige', /quiero comprar(?:lo|la)\b|\b(?:lo|la) quiero comprar\b|\b(?:lo|la) llevo\b|\bquiero llevarme(?:lo|la)\b|c[oó]mo (?:hago para |puedo |lo |la )(?:compr|adquir)|me (?:lo |la )?llevo\b|\blo compro\b|\bla compro\b|(?:ese|esa) me sirve|me quedo con (?:el|la|ese|esa)/i],
 ];
+/** Quiere saber si puede confiar en la tienda («¿cómo sé que no es una estafa?»). Es una duda antes de comprar, no una acusación. */
+export const TRUST = /\b(?:como|que) (?:se que|se si|puedo (?:saber|confiar)|estoy segur[oa]|me garantiza|confio|hago para confiar)\b.{0,45}\b(?:estaf\w*|confi\w*|segur\w*|verdad|real(?:es)?|robar?|roben|robo|enga\w*|fals\w*|existen?)\b|\bno (?:es|sera|sea|son|seran|sean|vaya a ser|me (?:van|vayan) a|me ira a)\b.{0,15}\b(?:estaf\w*|robar|enganar|tumbar|falsos?|fraude)\b|\b(?:es|son|sera|seran) (?:una? )?(?:pagina |tienda |sitio |empresa |gente )?(?:segur[oa]s?|confiables?|serios?|seria|legal(?:es)?|de confianza|de verdad)\b|\b(?:me da|tengo|con) (?:mucho |mucha |algo de |un poco de )?(?:miedo|desconfianza|susto|temor|pena)\b|\bdesconfi\w*|\bestafas?\s*\?|\bya me (?:han )?estaf\w* (?:una vez|antes|en otr|por)|\bpuedo confiar\b|\bson (?:confiables|de fiar)\b/;
+const ACCUSES = /\b(?:son|eres|es|parecen) (?:un[oa]?s? )?(?:ladron\w*|ratas?|estafador\w*)|\besto (?:es|parece) (?:una )?estafa\b(?!\s*\?)|\bme (?:robaron|estafaron|tumbaron)\b(?! (?:una vez|antes|en otr))/;
+const bare = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export const asksTrust = (text: string) => TRUST.test(bare(text)) && !ACCUSES.test(bare(text));
 /** El primer caso que el cliente dejó claro en lo que acaba de escribir. */
-export const signalOf = (text: string): CaseKey | null => SIGNALS.find(([, rx]) => rx.test(text))?.[0] ?? null;
+export const signalOf = (text: string): CaseKey | null => SIGNALS.find(([k, rx]) => rx.test(text) && !(k === 'estafa' && asksTrust(text)))?.[0] ?? null;
 /** Adjuntos que Respi no puede leer: el tipo de mensaje dice qué caso es. */
 export const MEDIA_CASE: Record<string, CaseKey> = { ptt: 'audio', audio: 'audio', call_log: 'llamo', sticker: 'confuso' };
 

@@ -3,7 +3,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { Database, Json } from '@/integrations/supabase/types';
-import { attends, analyze, DEFAULT_CONFIG, followUpPriority, isAuto, opportunityScore, TYPE_LABEL, type Config, type Msg } from './analysis/rules';
+import { attends, analyze, DEFAULT_CONFIG, followUpPriority, isAuto, opportunityScore, rulesStamp, stageFromAnswers, TYPE_LABEL, type AiResult, type Config, type Msg } from './analysis/rules';
+import { EXCLUDED_AT, isExcluded, readMonitor } from './monitor';
 import { servedBy } from './served';
 
 type Client = SupabaseClient<Database>;
@@ -180,17 +181,18 @@ async function saveMessages(db: Client, line: IngestLine, conversationId: string
 
 // ---------- Análisis ----------
 export async function loadConfig(db: Client, orgId: string): Promise<Required<Config>> {
-  const r = await db.from('org_settings').select('business_hours,sla_minutes,cold_after_hours,no_reply_hours,auto_reply_patterns,followup_patterns').eq('org_id', orgId).maybeSingle();
+  const r = await db.from('org_settings').select('business_hours,sla_minutes,cold_after_hours,no_reply_hours,auto_reply_patterns,followup_patterns,ai').eq('org_id', orgId).maybeSingle();
   check(r.error);
-  if (!r.data) return DEFAULT_CONFIG;
+  if (!r.data) return { ...DEFAULT_CONFIG, ads: readMonitor(null).ads };
+  const { ai, ...rules } = r.data; const { ads, excluded } = readMonitor(ai);
   const hours = z.object({ start: z.string().regex(/^\d\d:\d\d$/), end: z.string().regex(/^\d\d:\d\d$/), days: z.array(z.number()) }).safeParse(r.data.business_hours);
-  return { ...r.data, business_hours: hours.success ? hours.data : DEFAULT_CONFIG.business_hours };
+  return { ...rules, ads, excluded, business_hours: hours.success ? hours.data : DEFAULT_CONFIG.business_hours };
 }
 
 export async function recompute(db: Client, conversationId: string, config: Required<Config>, extra: ConversationUpdate = {}, now = Math.floor(Date.now() / 1000), byUser: string | null = null) {
   const [stored, current] = await Promise.all([
     db.from('messages').select('t,from_me,type,body,duration,extra,ack,source,sender_user_id').eq('conversation_id', conversationId).order('t', { ascending: false }).limit(MAX_ANALYZED),
-    db.from('conversations').select('stage,stage_source,stage_evidence,contact_id,temperature,first_t').eq('id', conversationId).single(),
+    db.from('conversations').select('stage,stage_source,stage_evidence,contact_id,temperature,first_t,ai_summary,ai_summary_t').eq('id', conversationId).single(),
   ]);
   check(stored.error ?? current.error);
   // Un mensaje que no se pudo enviar no le respondió nada al cliente.
@@ -201,8 +203,13 @@ export async function recompute(db: Client, conversationId: string, config: Requ
   const before = current.data!;
   // Una etapa puesta a mano (por ejemplo, "Venta cerrada") manda sobre las reglas.
   const manual = before.stage_source === 'manual';
-  const stage = manual ? before.stage : a.stage;
-  const scored = a.n_in > 0 && stage !== 'Solo mensaje automatizado' ? opportunityScore({ ...a, stage }) : null;
+  // Lo que leyó la IA vale mientras no haya mensajes nuevos. Una venta con prueba escrita manda sobre ella.
+  const seen = before.ai_summary && before.ai_summary_t && seconds(before.ai_summary_t) >= a.last_t ? before.ai_summary as AiResult : null;
+  const read = seen && a.stage !== 'Venta cerrada' ? { stage: stageFromAnswers(seen, a.prices.length > 0), evidence: seen.evidencia || a.stage_evidence, source: 'IA' } : { stage: a.stage, evidence: a.stage_evidence, source: 'reglas' };
+  const stage = manual ? before.stage : read.stage;
+  if (seen?.mayorista) a.wholesale = true;
+  if (seen?.tema && seen.tema !== 'Sin producto identificado') a.main_topic = seen.tema;
+  const scored = a.n_in > 0 && stage !== 'Solo mensaje automatizado' ? opportunityScore({ ...a, stage }, seen ?? {}) : null;
   // `rows` viene del más nuevo al más antiguo: sin leer = lo que escribió el cliente desde la última respuesta.
   const lastReply = messages.findIndex(attends);
   const newest = rows[0]!;
@@ -216,19 +223,19 @@ export async function recompute(db: Client, conversationId: string, config: Requ
     metrics: {
       n_in: a.n_in, n_out: a.n_out, n_out_auto: a.n_out_auto, n_audio: a.n_audio, n_media: a.n_media, n_calls: a.n_calls, n_calls_in: a.n_calls_in, n_calls_out: a.n_calls_out, n_calls_missed_in: a.n_calls_missed_in, call_secs: a.call_secs,
       first_response_sec: a.first_response_sec, avg_response_sec: a.avg_response_sec, median_response_sec: a.median_response_sec, max_response_sec: a.max_response_sec, n_responses: a.n_responses, sla_breaches: a.sla_breaches,
-      avg_customer_response_sec: a.avg_customer_response_sec, duration_sec: a.duration_sec, served: servedBy(messages).map((s) => ({ ...s })),
+      avg_customer_response_sec: a.avg_customer_response_sec, duration_sec: a.duration_sec, served: servedBy(messages).map((s) => ({ ...s })), ad: a.ad, rules: rulesStamp(config.ads),
     },
     updated_at: new Date().toISOString(), ...extra,
   }).eq('id', conversationId);
   check(r.error);
-  const evidence = a.stage_evidence || null;
-  if (!manual && (stage !== before.stage || evidence !== before.stage_evidence || before.stage_source !== 'reglas')) {
+  const evidence = read.evidence || null;
+  if (!manual && (stage !== before.stage || evidence !== before.stage_evidence || before.stage_source !== read.source)) {
     // Si alguien movió la etapa a mano mientras se calculaba, su decisión gana.
-    const moved = await db.from('conversations').update({ stage, stage_source: 'reglas', stage_evidence: evidence }).eq('id', conversationId).neq('stage_source', 'manual').select('id');
+    const moved = await db.from('conversations').update({ stage, stage_source: read.source, stage_evidence: evidence }).eq('id', conversationId).neq('stage_source', 'manual').select('id');
     check(moved.error);
     // El primer análisis de un chat no es un cambio de etapa.
     if (moved.data?.length && stage !== before.stage && before.first_t) {
-      const h = await db.from('stage_history').insert({ conversation_id: conversationId, from_stage: before.stage, to_stage: stage, source: 'reglas', evidence, by_user: byUser });
+      const h = await db.from('stage_history').insert({ conversation_id: conversationId, from_stage: before.stage, to_stage: stage, source: read.source, evidence, by_user: byUser });
       if (h.error) console.error(`[etapas] No se guardó el historial: ${h.error.message}`); // Nunca frena la recepción de mensajes.
     }
   }
@@ -247,12 +254,25 @@ async function showAgain(db: Client, conversationId: string, t: number) {
   check((await db.from('conversations').update({ hidden_at: null }).eq('id', conversationId).lt('hidden_at', iso(t))).error);
 }
 
+/** Un número o usuario interno (Configuración → Monitoreo) no es un cliente: su chat se guarda, pero no se ve ni cuenta. */
+async function hideInternal(db: Client, conversationId: string, config: Required<Config>) {
+  if (!config.excluded.length) return;
+  const r = await db.from('conversations').select('contact_id,contacts(phone,saved_name,push_name,custom_fields)').eq('id', conversationId).single();
+  check(r.error);
+  const who = r.data!.contacts;
+  if (!who || !isExcluded(who, config.excluded)) return;
+  check((await db.from('conversations').update({ hidden_at: EXCLUDED_AT }).eq('id', conversationId)).error);
+  const fields = who.custom_fields && typeof who.custom_fields === 'object' && !Array.isArray(who.custom_fields) ? who.custom_fields : {};
+  if (fields['internal'] !== true) check((await db.from('contacts').update({ custom_fields: { ...fields, internal: true } }).eq('id', r.data!.contact_id)).error);
+}
+
 export async function ingestMessage(db: Client, line: IngestLine, event: z.infer<typeof messageEvent>) {
   const config = await loadConfig(db, line.org_id);
   const conversation = await saveConversation(db, line, event, !event.message.from_me);
   await saveMessages(db, line, conversation, [event.message], 'wa_realtime', config);
   await recompute(db, conversation, config);
   await showAgain(db, conversation, event.message.t);
+  await hideInternal(db, conversation, config);
   if (event.message.from_me) await syncOutbound(db, line, event.message.id);
   await (await import('./ai.server')).expireDrafts(db, conversation);
 }
@@ -264,6 +284,7 @@ export async function ingestCall(db: Client, line: IngestLine, event: z.infer<ty
   await saveMessages(db, line, conversation, [{ id: `call:${event.call_id}`, t: event.t, from_me: event.from_me, type: 'call_log', duration: event.duration, extra }], 'wa_realtime', config);
   await recompute(db, conversation, config);
   await showAgain(db, conversation, event.t);
+  await hideInternal(db, conversation, config);
 }
 
 const SENT_STATUS = { 1: 'sent', 2: 'delivered', 3: 'read', 4: 'read' } as const;
@@ -315,6 +336,7 @@ export async function ingestBatch(db: Client, line: IngestLine, event: z.infer<t
       ...(chat.archived != null ? { archived: chat.archived } : {}),
       ...(chat.pinned != null ? { pinned: chat.pinned } : {}),
     });
+    await hideInternal(db, conversation, config);
   }
   if (!event.partial) check((await db.from('whatsapp_lines').update({ last_sync_at: new Date().toISOString() }).eq('id', line.id)).error);
 }
@@ -323,10 +345,13 @@ export async function ingestBatch(db: Client, line: IngestLine, event: z.infer<t
 export async function refreshStale(db: Client, line: IngestLine, now = Math.floor(Date.now() / 1000)) {
   const config = await loadConfig(db, line.org_id);
   const base = () => db.from('conversations').select('id').eq('line_id', line.id).eq('last_from_me', true).order('last_t', { ascending: false }).limit(10);
-  const [silent, cold] = await Promise.all([
+  const stamp = rulesStamp(config.ads);
+  const [silent, cold, old] = await Promise.all([
     base().eq('stage', 'En conversación').eq('stage_source', 'reglas').lt('last_t', iso(now - config.no_reply_hours * 3600)),
     base().eq('cold', false).neq('stage', 'Venta cerrada').lt('last_t', iso(now - config.cold_after_hours * 3600 - 1)),
+    // Analizados con reglas o anuncios anteriores: se ponen al día solos, unos cuantos por latido.
+    db.from('conversations').select('id').eq('line_id', line.id).not('last_t', 'is', null).or(`metrics->>rules.is.null,metrics->>rules.neq.${stamp}`).order('last_t', { ascending: false }).limit(10),
   ]);
-  check(silent.error ?? cold.error);
-  for (const id of new Set([...(silent.data ?? []), ...(cold.data ?? [])].map((c) => c.id))) await recompute(db, id, config, {}, now);
+  check(silent.error ?? cold.error ?? old.error);
+  for (const id of new Set([...(silent.data ?? []), ...(cold.data ?? []), ...(old.data ?? [])].map((c) => c.id))) await recompute(db, id, config, {}, now);
 }

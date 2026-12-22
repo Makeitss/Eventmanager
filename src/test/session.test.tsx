@@ -62,6 +62,7 @@ vi.mock("@/integrations/supabase/client", () => {
   };
 });
 
+vi.mock('@/components/crm/monitor-settings', () => ({ MonitorSettings: () => null })); // Tiene sus propias pruebas.
 vi.mock("@/lib/admin.functions", () => ({
   saveOrgSettings: mock.save,
   getRetention: async () => ({ ok: true, data: { days: 400, count: 0 } }),

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { ALERT_DEFAULTS, businessSeconds, DEFAULT_CONFIG, TYPE_LABEL, type Config } from '@/lib/analysis/rules';
 import { callInfo, describeCall } from '@/lib/calls';
+import { CUSTOMERS_ONLY } from '@/lib/monitor';
 import { useAuth } from './auth';
 import { type ChatMessage, type Conversation } from './models';
 
@@ -121,6 +122,11 @@ export type Filter = 'Todas' | 'Mías' | 'Respi' | 'Esperando' | 'Sin leer' | 'F
 export interface View { filter?: Filter; lineId?: string; search?: string; limit?: number; chat?: string; /** Bandeja: sin los chats de líneas con la sesión cerrada o eliminadas. */ inbox?: boolean; sort?: 'puntaje' | 'prioridad'; minScore?: number }
 const CLOSED = ['Venta cerrada', 'Perdido'];
 
+/** Lo que leyó la IA. `stale`: llegaron mensajes después. */
+function reviewOf(c: { ai_summary: unknown; ai_summary_t: string | null; last_t: string | null }) {
+  const a = record(c.ai_summary); if (typeof a['resumen'] !== 'string') return null;
+  return { summary: a['resumen'], next: typeof a['siguiente_paso'] === 'string' ? a['siguiente_paso'] : '', stale: !!c.last_t && !!c.ai_summary_t && Date.parse(c.last_t) > Date.parse(c.ai_summary_t) };
+}
 /** Filtra y busca en la base, no solo en lo que ya está en pantalla. `total` cuenta todo lo que coincide. */
 export function useConversations(view: View = {}, enabled = true) {
   const { user, profileReady, viewAs } = useAuth();
@@ -136,7 +142,7 @@ export function useConversations(view: View = {}, enabled = true) {
     // Al filtrar o buscar se conserva la lista anterior mientras llega la nueva; nunca la de otro usuario.
     placeholderData: (previous, previousQuery) => (!view.chat && previousQuery?.queryKey[1] === user?.id && previousQuery?.queryKey[2] === viewAs?.id ? keepPreviousData(previous) : undefined),
     queryFn: async () => {
-      let request = supabase.from('conversations').select('id,line_id,contact_id,assigned_to,stage,stage_source,follow_up_priority,stage_evidence,auto_summary,products,models,payments,prices,last_message_preview,first_t,last_t,unread_count,waiting,waiting_since,waiting_sec,cold,temperature,opportunity_score,contacts(display_name,phone,email,cities,tags,do_not_contact),whatsapp_lines(display_name)', { count: 'exact' });
+      let request = supabase.from('conversations').select('id,line_id,contact_id,assigned_to,stage,stage_source,follow_up_priority,stage_evidence,auto_summary,ai_summary,ai_summary_t,metrics,wholesale,products,models,payments,prices,last_message_preview,first_t,last_t,unread_count,waiting,waiting_since,waiting_sec,cold,temperature,opportunity_score,contacts(display_name,phone,email,cities,tags,do_not_contact),whatsapp_lines(display_name)', { count: 'exact' });
       // Los mismos chats que la RLS le permite a ese asesor: los asignados a él y los de sus líneas.
       const belongsTo = (id: string, lineIds: string[]) => { request = lineIds.length ? request.or(`assigned_to.eq.${id},line_id.in.(${lineIds.join(',')})`) : request.eq('assigned_to', id); };
       if (viewAs) belongsTo(viewAs.id, viewAs.lineIds);
@@ -150,6 +156,7 @@ export function useConversations(view: View = {}, enabled = true) {
       if (view.lineId) request = request.eq('line_id', view.lineId);
       if (view.chat) request = request.eq('id', view.chat);
       if (view.inbox) request = request.is('hidden_at', null);
+      else if (!view.chat) request = request.or(CUSTOMERS_ONLY); // Los números internos no son clientes.
       // Oportunidades y Seguimiento: solo ventas abiertas.
       if (view.sort) request = request.not('stage', 'in', `(${CLOSED.map((s) => `"${s}"`).join(',')})`);
       if (view.sort === 'puntaje') request = request.gte('opportunity_score', view.minScore ?? 0).order('opportunity_score', { ascending: false });
@@ -170,7 +177,7 @@ export function useConversations(view: View = {}, enabled = true) {
       const rows = result.data.map((c): Conversation => ({
         id: c.id, lineId: c.line_id, contactId: c.contact_id, assignedTo: c.assigned_to, manualStage: c.stage_source === 'manual', priority: c.follow_up_priority, name: c.contacts?.phone && c.contacts.display_name === c.contacts.phone ? formatPhone(c.contacts.phone) : c.contacts?.display_name ?? 'Oculto por WhatsApp', phone: formatPhone(c.contacts?.phone), email: c.contacts?.email || null, city: c.contacts?.cities?.[0] ?? 'Sin ciudad',
         advisor: c.whatsapp_lines?.display_name?.split(' · ')[0] ?? 'Sin asignar', doNotContact: c.contacts?.do_not_contact ?? false,
-        stage: c.stage, stageEvidence: c.stage_evidence || null, summary: c.auto_summary || null, products: c.products ?? [], models: c.models ?? [], payments: c.payments ?? [], prices: c.prices ?? [],
+        stage: c.stage, stageEvidence: c.stage_evidence || null, summary: c.auto_summary || null, byAi: c.stage_source === 'IA', review: reviewOf(c), ad: typeof record(c.metrics)['ad'] === 'string' ? record(c.metrics)['ad'] as string : null, wholesale: c.wholesale ?? false, products: c.products ?? [], models: c.models ?? [], payments: c.payments ?? [], prices: c.prices ?? [],
         preview: c.last_message_preview ?? '', time: c.last_t ? (dayLabel(c.last_t) === 'Hoy' ? clock(c.last_t) : dayLabel(c.last_t) === 'Ayer' ? 'Ayer' : new Date(c.last_t).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', timeZone: ZONE })) : '—',
         unread: c.unread_count ?? 0, waiting: c.waiting ?? false, minutes: waitingMinutes(c.waiting_since, c.waiting_sec, config), waitingSince: c.waiting_since, firstT: c.first_t, cold: c.cold || c.temperature === 'frío', temperature: c.temperature, score: c.opportunity_score, tags: c.contacts?.tags ?? [],
       }));

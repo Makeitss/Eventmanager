@@ -80,7 +80,7 @@ it("avisa al pasar el límite, repite a su tiempo y olvida a quien ya recibió r
     phone: "", email: null, city: "", advisor: "", stage: "Cotizado",
     stageEvidence: null, summary: null, products: [], models: [], payments: [],
     prices: [], preview: "", time: "", unread: 0, waiting: false, minutes: 0,
-    temperature: null, cold: false, score: null, tags: [],
+    temperature: null, byAi: false, review: null, ad: null, wholesale: false, cold: false, score: null, tags: [],
   };
   const waiting = (id: string, minutes: number, hoursAgo: number) => ({ ...base, id, waiting: true, minutes, waitingSince: new Date(now - hoursAgo * 3_600_000).toISOString() });
   const rules = { enabled: true, onlyBusinessHours: true, waitMinutes: 15, repeatMinutes: 30, ignoreAfterHours: 48, staleLineMinutes: 30 };

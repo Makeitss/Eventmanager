@@ -7,6 +7,7 @@ import { Search, ChevronDown, Plus, Clock3, Check, CheckCheck, CircleAlert, Pane
 import { Button } from '@/components/ui/button';
 import { messagesKey, PAGE, useConversations, useLines, useMessages, useOrgSettings, useSendingPaused, type Filter } from '@/lib/crm/data';
 import { sendWhatsapp } from '@/lib/send.functions';
+import { reviewChat } from '@/lib/admin.functions';
 import { MAX_TEXT } from '@/lib/send';
 import { mayChangeStage } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
@@ -94,7 +95,7 @@ function useDetails() {
  const show = (next: Panel) => { setPanel(next); localStorage.setItem('respondo-panel', next); set(true); };
  return { open: !!open, panel, show, className: open === null ? '' : open ? 'details-open' : 'details-closed', close: () => set(false), toggle: () => set(!open) };
 }
-function useDebounced(value: string) {
+export function useDebounced(value: string) {
  const [settled, setSettled] = useState(value);
  useEffect(() => { const timer = setTimeout(() => setSettled(value), 300); return () => clearTimeout(timer); }, [value]);
  return settled;
@@ -130,16 +131,29 @@ function Ticks({ ack }: { ack: number | null }) {
 }
 function ClientAnalysis({ c, onStage }: { c: Conversation; onStage: ((chat: Conversation, stage: string | null) => void) | undefined }) {
  const level = c.score === null ? null : c.score >= 60 ? 'alta' : c.score >= 35 ? 'media' : 'baja';
- return <div className="client-analysis"><div className="analysis-section"><h3><Sparkles size={15}/>Análisis de conversación<span>Reglas</span></h3>
+ return <div className="client-analysis"><div className="analysis-section"><h3><Sparkles size={15}/>Análisis de conversación<span>{c.byAi ? 'IA' : 'Reglas'}</span></h3>
   <div className="analysis-stage"><span>Etapa actual</span>{onStage ? <StageSelect chat={c} onChange={(_, stage) => onStage(c, stage)}/> : <StageBadge stage={c.stage}/>}</div>
   {c.manualStage && <div className="manual-stage"><span>Puesta a mano</span>{onStage && <button type="button" onClick={() => onStage(c, null)}>Volver a automática</button>}</div>}
   <div className="evidence">{c.stageEvidence ?? 'Sin datos sobre el motivo de esta etapa'}</div>
   <AnalysisProperty label="Resumen" value={c.summary ?? NO_DATA}/>
+  <AiReview c={c}/>
   <AnalysisProperty label="Producto de interés" value={interestLabel(c)}/>
   <AnalysisProperty label="Precio cotizado" value={pricesLabel(c)}/>
+  {(c.wholesale || c.ad) && <AnalysisProperty label="Tipo de cliente" value={[c.wholesale ? 'Mayorista' : 'Al detal', c.ad && `llegó por el anuncio «${c.ad}»`].filter(Boolean).join(' · ')}/>}
   <AnalysisProperty label="Forma de pago" value={c.payments.join(', ') || NO_DATA}/>
   <div className="opportunity-heading"><span>Puntaje de oportunidad</span><strong>{c.score === null ? NO_DATA : <>{c.score}<small>/100</small></>}</strong></div>
   {c.score !== null && <><div className="opportunity-track"><progress max={100} value={c.score}/></div><span className="opportunity-caption"><Flame size={11}/>Oportunidad {level}</span></>}
  </div></div>;
+}
+/** Lo que leyó la IA en este chat, y el botón para pedirlo. Nunca le escribe al cliente. */
+function AiReview({ c }: { c: Conversation }) {
+ const { user } = useAuth(); const request = useServerFn(reviewChat); const client = useQueryClient(); const [busy, setBusy] = useState(false);
+ async function run() {
+  setBusy(true); const r = await request({ data: { conversationId: c.id } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+  if (!r.ok) { toast.error(r.error); return; }
+  toast.success('Chat revisado'); void client.invalidateQueries({ queryKey: ['crm-conversations'] });
+ }
+ return <div className="ai-review">{c.review && <><AnalysisProperty label="Según la IA" value={c.review.summary}/>{c.review.next && <AnalysisProperty label="Siguiente paso" value={c.review.next}/>}{c.temperature && <AnalysisProperty label="Temperatura" value={c.temperature}/>}{c.review.stale && <p>Llegaron mensajes después de esta revisión.</p>}</>}
+  {user && <Button variant="outline" size="sm" disabled={busy} onClick={() => void run()}>{busy ? 'Revisando…' : c.review ? 'Revisar otra vez con IA' : 'Revisar con IA'}</Button>}</div>;
 }
 function AnalysisProperty({ label, value }: { label: string; value: string }) { return <div className="analysis-property"><span>{label}</span><strong className={value === NO_DATA ? 'muted-value' : ''}>{value}</strong></div>; }

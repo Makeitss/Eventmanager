@@ -115,6 +115,14 @@ La base y el CRM ya no incluyen conversaciones ni líneas ficticias. Agrega cada
 3. Publica tu política de tratamiento de datos y pide la autorización a tus clientes (Ley 1581). El texto debe revisarlo un abogado. En la ficha de cada cliente se registra la autorización y se descargan o eliminan sus datos.
 4. Si eliminas a un cliente, bórralo también del celular: si la línea se vuelve a vincular, WhatsApp puede enviar otra vez ese historial.
 
+### Monitoreo
+
+1. En **Configuración → Monitoreo**, escribe los números de tus propias líneas, asesores y proveedores. Dejan de contar como clientes, sin borrar nada.
+2. En **Anuncios de origen**, copia el mensaje exacto de cada anuncio de WhatsApp que tengas activo. El Dashboard muestra por semana qué anuncio trae clientes que cotizan y compran.
+3. **Revisar los chats con IA** viene apagado porque gasta cupo de tu clave. Encendido, trabaja solo fuera del horario laboral. Apagado, puedes pedirlo en cada chat con **Revisar con IA**.
+4. Los chats que ya estaban se recalculan solos con las reglas nuevas, unos diez por minuto y por línea. Hasta que terminen, los totales de mayoristas, ventas y anuncios pueden cambiar.
+5. Para llevar los resultados a otra herramienta, exporta **Resultados por anuncio (solo cifras)**: no trae datos de clientes.
+
 ## Si algo falla
 
 | Señal | Causa probable |

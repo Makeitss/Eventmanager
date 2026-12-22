@@ -29,6 +29,28 @@ function ai(replies: (string | null)[]) {
 beforeEach(() => { calls = []; forgetFailures(); process.env['GROQ_API_KEY'] = 'prueba'; });
 afterEach(() => { vi.unstubAllGlobals(); delete process.env['GROQ_API_KEY']; });
 
+describe('Respi contesta con las respuestas rápidas del dueño', () => {
+  it('sin gastar la IA, al detal y al por mayor', async () => {
+    ai(['x']);
+    for (const [ask, says] of [['tienen garantia?', /cuentan con garantía/], ['es muy caro', /buscas el mejor precio/], ['cómo sé que no es una estafa?', /Entendemos tu preocupación/], ['manejan contraentrega', /no manejamos pago contraentrega/], ['soy mayorista, desde cuantas unidades?', /aplican desde tres unidades/]] as [string, RegExp][]) {
+      const x = await run([c('hola'), r('Hola, ¿qué buscas?'), c(ask)]); expect(x.reply).toMatch(says); expect(x.needsHuman).toBe(false); expect(x.byCode).toMatch(/^respuesta rápida/);
+    }
+    expect(calls).toHaveLength(0);
+  });
+  it('si también pide un equipo, contesta las dos cosas', async () => {
+    ai([null]); const x = await run([c('hola, cuanto vale el iphone 17 y tienen garantia?')]);
+    expect(x.reply).toMatch(/^Hola, buen[oa]s \w+\. .*garantía/); expect(x.reply).toContain('$3.310.000'); expect(x.reply.match(/Hola/g)).toHaveLength(1); expect(calls).toHaveLength(0);
+  });
+  it('la cotización de mayorista y el descuento que insiste los ve una persona', async () => {
+    ai(['x']); expect((await run([c('soy mayorista'), r('Hola'), c('necesito 5 iphone 17')])).caseKey).toBe('mayorista');
+    const t = [c('hola'), r('¿Qué buscas?'), c('iphone 17'), r('El iPhone 17 está en $3.310.000.'), c('una rebajita?')]; const first = await run(t); expect(first.reply).toMatch(/mejorar el precio del iPhone 17/);
+    expect((await run([...t, r(first.reply), c('si por favor')])).caseKey).toBe('descuento'); expect((await run([...t, r(first.reply), c('te doy 3 millones')])).caseKey).toBe('descuento');
+  });
+  it('los borradores del equipo también las usan', async () => {
+    ai(['x']); const d = (await write(db, 'org', null, [c('hola'), r('Hola'), c('son originales?')], null, '', stock, false)).result;
+    expect(d.reply).toMatch(/^¡Claro que sí! Nuestros equipos son 100 % originales/); expect(d.needsHuman).toBe(false); expect(calls).toHaveLength(0);
+  });
+});
 describe('Respi sola contesta lo que le piden', () => {
   it('si la IA está en su límite, contesta con el inventario en vez de hacer esperar', async () => {
     ai([null]);
@@ -48,7 +70,7 @@ describe('Respi sola contesta lo que le piden', () => {
     expect(x.reply).toContain('$3.310.000'); expect(x.byCode).toBeUndefined();
   });
   it('si la pregunta no es de producto y la IA no responde, no inventa: se reintenta', async () => {
-    ai([null]); await expect(run([c('¿dónde quedan?')])).rejects.toThrow();
+    ai([null]); await expect(run([c('¿hacen facturas para eventos corporativos?')])).rejects.toThrow();
   });
   it('un equipo que no está nunca sale, aunque la IA insista', async () => {
     ai(['Te recomiendo el Samsung Galaxy A55 en azul, es muy fluido. ¿Te gusta?']);
@@ -71,7 +93,7 @@ describe('Respi sola contesta lo que le piden', () => {
   });
   it('lo sencillo sale al instante, sin gastar la IA', async () => {
     ai(['x']);
-    expect((await run([c('Hola'), c('Buenas tardes'), c('Cómo estás')])).reply).toMatch(/^Hola, buen[oa]s \w+\. Te comunicas con ALVAGARA y estamos encantados/);
+    expect((await run([c('Hola'), c('Buenas tardes'), c('Cómo estás')])).reply).toMatch(/^¡Hola! Bienvenido a ALVAGARA\. .*¿qué equipo estás buscando\?$/);
     expect((await run([c('hola'), r('¿Qué buscas?'), c('cuánto vale el iphone 17')])).reply).toContain('$3.310.000');
     expect((await run([c('iphone 18 pro max'), r('Te muestro el iPhone 18 Pro Max de 1 TB en azul y negro y el Samsung S25 FE.'), c('Azul, qué precio tiene?')])).reply).toContain('iPhone 18 Pro Max de 1TB eSIM en azul por $7.310.000');
     expect(calls).toHaveLength(0);
@@ -130,7 +152,7 @@ describe('Respi sola contesta lo que le piden', () => {
     expect((await say('si me gusta, que precio tiene?')).reply).toMatch(/MacBook Pro M5.*\$7\.500\.000/);
     expect((await say('pues cuanto vale la mac air de 15 pulgagas?')).reply).toMatch(/MacBook Air 15.*\$5\.300\.000/);
     expect((await say('QUE PRECIO TIENE, DIME EL PRECIO')).reply).toMatch(/MacBook Air 15.*\$5\.300\.000/);
-    expect((await say('sky blue, no me puedes hacer una rebaja?')).reply).toMatch(/MacBook Air 15.*en sky blue está en \$5\.300\.000\. ¿Cuánto tenías pensado invertir/);
+    expect((await say('sky blue, no me puedes hacer una rebaja?')).reply).toMatch(/^Nuestros precios reflejan la calidad.*mejorar el precio del MacBook Air 15/);
     const lost = await say('pero si ya quedamos en que queria la mac air de 15 pulgadas, ya no les voy a comprar nada'); expect(lost.reply).toMatch(/^Tienes toda la razón, discúlpame.*MacBook Air 15.*sky blue/); expect(lost.needsHuman).toBe(false);
     expect((await say('si')).caseKey).toBe('elige'); // Confirmó: ya es de una persona.
     expect((await run([c('quiero un iphone 17'), r('El iPhone 17 está en $3.310.000. ¿Cuánto tenías pensado invertir?'), c('te doy 3 millones')])).caseKey).toBe('descuento');
@@ -145,7 +167,7 @@ describe('Respi sola contesta lo que le piden', () => {
     ai([null]);
     const say = async (...t: string[]) => (await run([c('hola'), r('Hola, ¿qué buscas?'), ...t.map(c)])).reply;
     expect(await say('cuánta ram necesito?')).toMatch(/4 GB es básico/); expect(await say('quiero un celular para buenas fotos')).toMatch(/sensor.*Una buena opción para ti es el/);
-    expect(await say('lo voy a pensar')).toMatch(/tómate tu tiempo/); expect(await say('muchas gracias')).toMatch(/Con mucho gusto/); expect(await say('iphone o android?')).toMatch(/parejo/);
+    expect(await say('lo voy a pensar')).toMatch(/^¡Claro que sí! Queremos que tomes la mejor decisión/); expect(await say('muchas gracias')).toMatch(/Con mucho gusto/); expect(await say('iphone o android?')).toMatch(/parejo/);
     expect(await say('me robaron el celular, necesito uno')).toMatch(/lo siento|te recomiendo|te puedo mostrar/);
   });
   it('le pasa a la IA todo lo que escribió, y un texto que cabe en el cupo por minuto', async () => {

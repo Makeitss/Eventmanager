@@ -11,32 +11,7 @@ import { nightInput, nightKeyInput } from '@/lib/ai';
 import type { Product } from '@/lib/inventory';
 import { forgetFailures } from '@/lib/ai-providers.server';
 import { courtesy, hoursText, lastClose, nextOpen, nightMessage, nightProblem, onlyHello, type Night } from '@/lib/night';
-
-type Row = Record<string, any>;
-/** Base mínima: filtra, ordena, inserta y actualiza como el cliente real. */
-function memory(tables: Record<string, Row[]>) {
-  let n = 0;
-  const from = (name: string) => {
-    const rows = (tables[name] ??= []); const tests: ((r: Row) => boolean)[] = []; let change: Row | null = null, added: Row[] | null = null, sort: [string, boolean] | null = null, top = Infinity;
-    const run = () => {
-      if (added) { rows.push(...added); return added; }
-      let hit = rows.filter((r) => tests.every((t) => t(r)));
-      if (change) for (const r of hit) Object.assign(r, change);
-      if (sort) { const [k, up] = sort; hit = [...hit].sort((a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * (up ? 1 : -1)); }
-      return hit.slice(0, top);
-    };
-    const q: Row = {
-      select: () => q, eq: (k: string, v: unknown) => (tests.push((r) => r[k] === v), q), neq: (k: string, v: unknown) => (tests.push((r) => r[k] !== v), q), is: (k: string, v: unknown) => (tests.push((r) => (r[k] ?? null) === v), q),
-      in: (k: string, v: unknown[]) => (tests.push((r) => v.includes(r[k])), q), lt: (k: string, v: string) => (tests.push((r) => r[k] < v), q), lte: (k: string, v: string) => (tests.push((r) => r[k] <= v), q), gte: (k: string, v: string) => (tests.push((r) => r[k] >= v), q),
-      like: (k: string, v: string) => (tests.push((r) => String(r[k]).startsWith(v.replace('%', ''))), q), contains: (k: string, v: Row) => (tests.push((r) => Object.entries(v).every(([a, b]) => r[k]?.[a] === b)), q), or: () => q, not: () => q,
-      order: (k: string, o?: { ascending?: boolean }) => (sort ??= [k, o?.ascending !== false], q), limit: (x: number) => (top = x, q), range: () => q,
-      update: (v: Row) => (change = v, q), insert: (v: Row | Row[]) => (added = (Array.isArray(v) ? v : [v]).map((x) => ({ id: `${name}-${++n}`, created_at: new Date().toISOString(), ...(name === 'ai_drafts' ? { status: 'pending' } : name === 'tasks' ? { done: false } : {}), ...x })), q), upsert: (v: Row | Row[]) => q['insert'](v), delete: () => q,
-      maybeSingle: async () => ({ data: run()[0] ?? null, error: null }), single: async () => ({ data: run()[0] ?? null, error: null }), then: (ok: (x: object) => void) => ok({ data: run(), error: null }),
-    };
-    return q;
-  };
-  return { from } as never;
-}
+import { memory, type Row } from './memory';
 
 const ORG = 'org', LINE = '33333333-3333-4333-8333-333333333333', RESPI = '11111111-1111-4111-8111-111111111111', ANA = '22222222-2222-4222-8222-222222222222';
 const hours = { start: '09:00', end: '19:00', days: [0, 1, 2, 3, 4, 5] }; const config = { business_hours: hours } as never;

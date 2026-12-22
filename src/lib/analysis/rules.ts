@@ -4,6 +4,10 @@
  * `\b` en JavaScript es solo ASCII: ningún patrón lo deja pegado a una letra con tilde.
  */
 
+import { QUICK_REPLIES } from '../quick-replies';
+
+/** Sube al cambiar una regla: los chats ya analizados se recalculan solos, por tandas (refreshStale). */
+const RULES = 2;
 export const TZ_OFFSET_SEC = -5 * 3600; // Colombia no tiene horario de verano
 
 // ---------------------------------------------------------------------------------------------
@@ -58,11 +62,40 @@ export const CITY_CANON: Record<string, string> = {
 export const WHOLESALE_RE =
   /revend|mayorist|al por mayor|cantidad m[ií]nima|para (mi|un|el) negocio|c[aá]mara de comercio|distribu|por cantidad|precios? (de )?mayor/i;
 
+/** Pedidos por volumen: «20 unidades», «diez celulares», «tengo una tienda», «lista de precios». */
+export const WHOLESALE_VOLUME_RE =
+  /\b(\d{2,4}|diez|quince|veinte|treinta|cincuenta|cien)\s*(unidades|equipos|celulares|cajas|iphones?|port[aá]tiles|cargadores)\b|\bcajas? de\b|\b(mi|tengo (una|un)) (tienda|local|almac[eé]n|negocio)\b|lista de precios|\bnit\b/i;
+
+/**
+ * El mensaje que escribe el anuncio de Meta al hacer clic. Dice de qué anuncio llegó el cliente, pero no prueba nada de él:
+ * quien toca el de revendedores «compra para revender» aunque quiera una sola unidad.
+ */
+export interface Ad { name: string; text: string; wholesale: boolean }
+const wordsOf = (s?: string | null) => (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]+/g) ?? [];
+/** El anuncio con el que empieza el chat. Se reconoce por sus primeras seis palabras: el cliente a veces cambia el final. */
+export function adOf(first: string | null | undefined, ads: Ad[]): Ad | null {
+  const body = ` ${wordsOf(first).join(" ")} `;
+  return ads.find((a) => { const w = wordsOf(a.text).slice(0, 6); return w.length > 2 && body.includes(` ${w.join(" ")} `); }) ?? null;
+}
+/** Lo que el cliente agregó al mensaje del anuncio. */
+const withoutAd = (body: string | null | undefined, ad: Ad | null) => { if (!ad) return body ?? ""; const own = new Set(wordsOf(ad.text)); return wordsOf(body).filter((w) => !own.has(w)).join(" "); };
+
+// Venta cerrada: el cliente pagó o recibió, o el asesor confirmó el pago, la factura o el envío. Una pregunta no cuenta.
+export const SALE_ADVISOR_RE = new RegExp(
+  "gracias por (tu|su) compra|compra (confirmada|exitosa|realizada)|pago (recibido|confirmado)|recib(imos|[ií]) (tu|su|el) pago|" +
+  "ya (qued[oó]|est[aá]) (pago|pagado|facturad)|(te|le) (env[ií]o|comparto|adjunto|mando) (la )?factura|n[uú]mero de gu[ií]a|gu[ií]a de (env[ií]o|despacho)|" +
+  "ya (fue |qued[oó] )?(despachad|enviad)[oa]|(tu|su) pedido (ya )?(sali[oó]|va en camino|fue despachado)|" +
+  "disfrut[ae] (tu|su) (nuevo |nueva )?(equipo|celular|iphone|compra|port[aá]til)|felicitaciones por (tu|su) (compra|nuevo|nueva)", "i");
+export const SALE_CUSTOMER_RE = new RegExp(
+  "ya (te |les )?(transfer[ií]|consign[eé]|pagu[eé])|ya hice (el |la )?(pago|transferencia|consignaci[oó]n)|" +
+  "(env[ií]o|adjunto|te mando|aqu[ií] (est[aá]|va)) (el )?comprobante|comprobante de (pago|transferencia)|" +
+  "ya (me )?lleg[oó] (el|mi) (equipo|celular|iphone|pedido|port[aá]til)", "i");
+
 // Etapas (orden de avance: la conversación queda en la MÁS AVANZADA a la que llegó)
 export const STAGES = [
   "En conversación", "Solo mensaje automatizado", "Cotizado", "Pasado a gerente",
   "En financiación", "Visita agendada", "Sin respuesta",
-] as const; // + "Venta cerrada" y "Perdido" (manuales / pendientes en el Monitor)
+] as const; // + "Venta cerrada" (la detectan las reglas o se pone a mano) y "Perdido" (solo a mano)
 export type Stage = (typeof STAGES)[number] | "Venta cerrada" | "Perdido";
 
 export const VISIT_RE = new RegExp(
@@ -127,6 +160,10 @@ export interface Config {
   no_reply_hours?: number;             // 3
   auto_reply_patterns?: string[];
   followup_patterns?: string[];
+  /** Mensajes de los anuncios. */
+  ads?: Ad[];
+  /** Números y usuarios internos: no son clientes. */
+  excluded?: string[];
 }
 export const DEFAULT_CONFIG: Required<Config> = {
   business_hours: { start: "09:00", end: "18:00", days: [0, 1, 2, 3, 4] },
@@ -135,6 +172,8 @@ export const DEFAULT_CONFIG: Required<Config> = {
   no_reply_hours: 3,
   auto_reply_patterns: ["Bienvenido(a) a ALVAGARA", "Gracias por comunicarte", "Sigue respondiendo con mensajes automáticos"],
   followup_patterns: ["aún estas interesado", "aún estás interesado", "aun estas interesado"],
+  ads: [],
+  excluded: [],
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -222,6 +261,17 @@ const failedCall = (m: Msg) => m.type === "call_log" && m.from_me && MISSED_CALL
 /** ¿El equipo atendió al cliente con esto? Un mensaje nuestro o una llamada suya que sí se contestó. */
 export const attends = (m: Msg) => (m.from_me ? !failedCall(m) : m.type === "call_log" && ["answered", "accepted"].includes(low(callExtra(m).outcome)));
 
+/** Lo que afirma un texto: una pregunta («¿quieres pasar por la tienda?», «¿ya te llegó el equipo?») no es un hecho. */
+const stated = (s: string) => s.replace(/[^.!?\n]*\?/g, " ");
+const CANNED = QUICK_REPLIES.map((q) => q.body.slice(0, 60));
+/** Una respuesta rápida es un texto fijo («Te esperamos para atenderte»): no dice en qué va este cliente. */
+const told = (m: Msg) => (m.from_me && CANNED.some((c) => (m.body ?? "").includes(c)) ? "" : m.body ?? "");
+/** Con qué reglas y anuncios se analizó un chat. Si ya no es la misma marca, hay que recalcularlo. */
+export function rulesStamp(ads: Ad[]): string {
+  let h = 0; for (const c of JSON.stringify(ads)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `${RULES}-${h.toString(36)}`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // analyze(): una conversación → todas las métricas (equivale a analyzer.analyze)
 // ---------------------------------------------------------------------------------------------
@@ -298,7 +348,10 @@ export function analyze(messages: Msg[], meta: { last_t?: number }, cfgIn: Confi
     }
   }
   const prices = [...new Set(humanMine.flatMap((m) => parsePrices(m.body ?? "")))].sort((a, b) => a - b);
-  const wholesale = WHOLESALE_RE.test(textAll);
+  // Mayorista: solo por lo que dice el CLIENTE, sin el texto que escribió el anuncio.
+  const ad = adOf(them[0]?.body, cfg.ads);
+  const customerOwn = them.map((m, i) => (i ? m.body ?? "" : withoutAd(m.body, ad))).join(" \n");
+  const wholesale = WHOLESALE_RE.test(customerOwn) || WHOLESALE_VOLUME_RE.test(customerOwn);
 
   let detectedName: string | null = null;
   for (const m of msgs) { const mm = NAME_RE.exec(m.body ?? ""); if (mm && !m.from_me) detectedName = mm[1]!; }
@@ -309,14 +362,16 @@ export function analyze(messages: Msg[], meta: { last_t?: number }, cfgIn: Confi
 
   // ---- etapa (reglas; la IA la confirma si está activa) ----
   let stage: Stage; let stageEvidence = "";
-  const firstMatch = (rx: RegExp, pool: Msg[]) => { for (const m of pool) { if (rx.test(m.body ?? "")) return m; } return null; };
+  const firstMatch = (rx: RegExp, pool: Msg[]) => { for (const m of pool) { if (rx.test(told(m))) return m; } return null; };
   let visitM: Msg | null = null;
   // Que el negocio pregunte «¿quieres pasar por la tienda?» es una invitación, no una visita agendada.
-  for (const m of msgs) { const b = m.from_me ? (m.body ?? "").replace(/[^.!?\n]*\?/g, " ") : m.body ?? ""; if (!m.auto && VISIT_RE.test(b) && !CALL_RE.test(b)) visitM = m; } // la ÚLTIMA que cumpla
+  for (const m of msgs) { const b = m.from_me ? stated(told(m)) : m.body ?? ""; if (!m.auto && VISIT_RE.test(b) && !CALL_RE.test(b)) visitM = m; } // la ÚLTIMA que cumpla
   const finProcM = firstMatch(FIN_PROCESS_RE, msgs.filter((m) => !m.auto));
   const finActive = !!(finProcM && FIN_PROVIDER_RE.test(textAll));
   const gerM = firstMatch(GERENTE_RE, humanMine);
-  if (!humanMine.length) stage = mine.length ? "Solo mensaje automatizado" : "Sin respuesta";
+  const saleM = humanMine.find((m) => SALE_ADVISOR_RE.test(stated(told(m)))) ?? them.find((m) => SALE_CUSTOMER_RE.test(stated(m.body ?? ""))) ?? null;
+  if (saleM) { stage = "Venta cerrada"; stageEvidence = (saleM.body ?? "").slice(0, 160); }
+  else if (!humanMine.length) stage = mine.length ? "Solo mensaje automatizado" : "Sin respuesta";
   else if (visitM) { stage = "Visita agendada"; stageEvidence = (visitM.body ?? "").slice(0, 160); }
   else if (finActive) { stage = "En financiación"; stageEvidence = (finProcM!.body ?? "").slice(0, 160); }
   else if (gerM) { stage = "Pasado a gerente"; stageEvidence = (gerM.body ?? "").slice(0, 160); }
@@ -331,7 +386,7 @@ export function analyze(messages: Msg[], meta: { last_t?: number }, cfgIn: Confi
   }
 
   const lastT = msgs.length ? msgs[msgs.length - 1]!.t : meta.last_t ?? 0;
-  const cold = !!(msgs.length && msgs[msgs.length - 1]!.from_me && nowSec - lastT > cfg.cold_after_hours * 3600 && (stage as string) !== "Venta cerrada");
+  const cold = !!(msgs.length && msgs[msgs.length - 1]!.from_me && nowSec - lastT > cfg.cold_after_hours * 3600 && stage !== "Venta cerrada");
   const mainTopic = products[0] ?? (wholesale ? "Compra mayorista" : "Sin producto identificado");
 
   // ---- llamadas ----
@@ -362,7 +417,7 @@ export function analyze(messages: Msg[], meta: { last_t?: number }, cfgIn: Confi
     n_responses: resp.length, sla_breaches: resp.filter((x) => x > sla).length,
     avg_customer_response_sec: avg(custResp),
     waiting, waiting_since: waitingSince, waiting_sec: waitingSec, waiting_raw_sec: waitingRawSec, closed_reason: closedReason,
-    cold, products, models, main_topic: mainTopic, wholesale, payments, cities, prices,
+    cold, products, models, main_topic: mainTopic, wholesale, ad: ad?.name ?? null, payments, cities, prices,
     stage, stage_source: "reglas", stage_evidence: stageEvidence,
     detected_name: detectedName, advisor_named: advisorNamed,
   };
@@ -432,17 +487,19 @@ export function lineProblem(hb: { at?: number; tabs?: { page?: string | { state?
 // ---------------------------------------------------------------------------------------------
 export const HOT_STAGES = new Set(["Visita agendada", "En financiación", "Pasado a gerente"]);
 export function followUpPriority(c: { waiting: boolean; stage: string }, temp?: string) {
+  if (c.stage === "Venta cerrada" && !c.waiting) return "4 Baja";
   if (c.waiting) return "1 Urgente";
   if (temp === "caliente" || HOT_STAGES.has(c.stage)) return "2 Alta";
   if (c.stage === "Cotizado" || c.stage === "En conversación" || temp === "tibio") return "3 Media";
   return "4 Baja";
 }
 export interface AiResult {
-  cotizado?: boolean; paso_a_gerente?: boolean; financiacion_iniciada?: boolean; visita_agendada?: boolean;
+  venta_cerrada?: boolean; cotizado?: boolean; paso_a_gerente?: boolean; financiacion_iniciada?: boolean; visita_agendada?: boolean;
   cliente_dejo_de_responder?: boolean; tema?: string; modelo?: string; mayorista?: boolean; resumen?: string;
   siguiente_paso?: string; temperatura?: "caliente" | "tibio" | "frío"; evidencia?: string; etapa?: Stage; tipo_cliente?: string;
 }
 export function opportunityScore(c: { stage: string; prices?: number[]; payments?: string[]; models?: string[]; cities?: string[]; n_in?: number; waiting?: boolean }, ai: AiResult = {}) {
+  if (c.stage === "Venta cerrada") return { score: 0, why: ["venta cerrada"], level: null }; // Ya no es una oportunidad abierta.
   let pts = 0; const why: string[] = [];
   const add = (n: number, txt: string) => { pts += n; if (n > 0) why.push(txt); };
   if (c.stage === "Visita agendada" || ai.visita_agendada) add(40, "visita agendada");
@@ -464,6 +521,7 @@ export function opportunityScore(c: { stage: string; prices?: number[]; payments
 }
 export function opportunityAction(c: { waiting: boolean; stage: string }, ai: AiResult = {}) {
   if (c.waiting) return "Responderle ya: el cliente escribió de último.";
+  if (c.stage === "Venta cerrada") return "Confirmar la entrega y pedir una reseña o un referido.";
   if (c.stage === "Visita agendada" || ai.visita_agendada) return "Confirmar la visita (día, hora, producto apartado).";
   if (c.stage === "En financiación" || ai.financiacion_iniciada) return "Hacer seguimiento al estudio de crédito y pedir documentos faltantes.";
   if (c.stage === "Pasado a gerente" || ai.paso_a_gerente) return "Confirmar con gerencia si ya lo contactaron y cerrar el pedido mayorista.";
@@ -472,18 +530,19 @@ export function opportunityAction(c: { waiting: boolean; stage: string }, ai: Ai
 }
 
 // ---------------------------------------------------------------------------------------------
-// Clasificación con IA (classifier.py). La IA responde 5 preguntas sí/no + datos; el CÓDIGO calcula la etapa.
+// Clasificación con IA (classifier.py). La IA responde 6 preguntas sí/no + datos; el CÓDIGO calcula la etapa.
 // ---------------------------------------------------------------------------------------------
 export const TOPICS = [...PRODUCTS.map(([n]) => n), "Compra mayorista", "Varios productos", "Sin producto identificado"];
 const B = { type: "boolean" } as const;
 export const CLASSIFY_SCHEMA = {
   type: "object",
   properties: {
-    cotizado: B, paso_a_gerente: B, financiacion_iniciada: B, visita_agendada: B, cliente_dejo_de_responder: B,
+    cotizado: B, paso_a_gerente: B, financiacion_iniciada: B, visita_agendada: B, venta_cerrada: B, cliente_dejo_de_responder: B,
     tema: { type: "string", enum: TOPICS }, modelo: { type: "string" }, mayorista: B, resumen: { type: "string" },
     siguiente_paso: { type: "string" }, temperatura: { type: "string", enum: ["caliente", "tibio", "frío"] }, evidencia: { type: "string" },
   },
-  required: ["cotizado", "paso_a_gerente", "financiacion_iniciada", "visita_agendada", "cliente_dejo_de_responder", "tema", "mayorista", "resumen", "siguiente_paso", "temperatura", "evidencia"],
+  additionalProperties: false,
+  required: ["cotizado", "paso_a_gerente", "financiacion_iniciada", "visita_agendada", "venta_cerrada", "cliente_dejo_de_responder", "tema", "modelo", "mayorista", "resumen", "siguiente_paso", "temperatura", "evidencia"],
 } as const;
 
 /** Prompt de clasificación (parametriza {negocio}, {ahora}, {ultimo_de}, {hace}, {chat}). Los nombres de la gerente/crédito son del negocio: hazlos configurables. */
@@ -499,8 +558,11 @@ Responde cada pregunta con true o false según lo que PASÓ en la conversación:
   si hay crédito o el asesor solo explicó las opciones = false.
 - visita_agendada: ¿el cliente quedó en ir a la tienda física (un día u hora), o el asesor le dijo
   "te esperamos"? Agendar una llamada = false.
+- venta_cerrada: ¿el cliente YA compró: envió el comprobante, dijo que pagó o que le llegó el equipo, o el asesor
+  confirmó el pago, la factura o el envío? Si solo dijo que va a comprar o a pasar = false.
 - cliente_dejo_de_responder: ¿el asesor hizo una pregunta o envió información y el cliente ya no contestó?
-- mayorista: ¿el cliente es comerciante y quiere comprar para revender?
+- mayorista: ¿el cliente es comerciante y quiere comprar para revender? El mensaje marcado [TEXTO DEL ANUNCIO] lo
+  escribió el anuncio, no el cliente: NO cuenta como prueba.
 
 Además:
 - tema: producto principal que quiere el CLIENTE (de la lista permitida). "Compra mayorista" si quiere
@@ -516,8 +578,9 @@ Ahora: {ahora}. Último mensaje de: {ultimo_de}, hace {hace}.
 Conversación (más antigua arriba):
 {chat}`;
 
-/** Prioridad fija: Visita agendada > En financiación > Pasado a gerente > Cotizado > Sin respuesta > En conversación */
+/** Prioridad fija: Venta cerrada > Visita agendada > En financiación > Pasado a gerente > Cotizado > Sin respuesta > En conversación */
 export function stageFromAnswers(res: AiResult, rulesQuoted: boolean): Stage {
+  if (res.venta_cerrada) return "Venta cerrada";
   if (res.visita_agendada) return "Visita agendada";
   if (res.financiacion_iniciada) return "En financiación";
   if (res.paso_a_gerente) return "Pasado a gerente";
@@ -532,14 +595,15 @@ export const TYPE_LABEL: Record<string, string> = {
   call_log: "[llamada]", vcard: "[contacto]", location: "[ubicación]", revoked: "[mensaje eliminado]", ciphertext: "[mensaje no disponible]",
   automated_greeting_message: "[saludo automático]", away_message: "[mensaje de ausencia]",
 };
-export function chatText(messages: Msg[], limit = 40): string {
+export function chatText(messages: Msg[], limit = 40, ads: Ad[] = []): string {
+  const first = [...messages].sort((a, b) => a.t - b.t).find((m) => !m.from_me); const fromAd = first && adOf(first.body, ads) ? first : null;
   const DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
   return [...messages].sort((a, b) => a.t - b.t).slice(-limit).map((m) => {
     const d = co(m.t); const wd = DIAS[weekday(m.t)];
     const stamp = `${wd} ${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")} ${hhmm(m.t)}`;
     let body = (m.body ?? "").trim().replace(/\n/g, " ") || (TYPE_LABEL[m.type] ?? "[adjunto]");
     if (body.length > 350) body = body.slice(0, 350) + " …[lista larga recortada]";
-    const tag = m.auto || AUTO_TYPES.has(m.type) ? " [AUTOMÁTICO]" : "";
+    const tag = m === fromAd ? " [TEXTO DEL ANUNCIO]" : m.auto || AUTO_TYPES.has(m.type) ? " [AUTOMÁTICO]" : "";
     return `[${stamp}] ${m.from_me ? "ASESOR" : "CLIENTE"}${tag}: ${body}`;
   }).join("\n");
 }

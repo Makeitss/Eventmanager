@@ -40,6 +40,12 @@ export interface Conversation {
   waiting: boolean;
   minutes: number;
   temperature: string | null;
+  /** La etapa salió de la revisión con IA. */
+  byAi: boolean;
+  review: { summary: string; next: string; stale: boolean } | null;
+  /** Anuncio con el que llegó. */
+  ad: string | null;
+  wholesale: boolean;
   cold: boolean;
   score: number | null;
   tags: string[];

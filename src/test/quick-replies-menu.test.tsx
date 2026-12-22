@@ -8,7 +8,7 @@ it('busca por atajo y entrega el texto elegido', () => {
   Element.prototype.scrollIntoView ??= () => {}; globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
   const pick = vi.fn(), toggle = vi.fn();
   render(<QuickRepliesMenu open onOpenChange={toggle} onPick={pick}/>);
-  fireEvent.change(screen.getByPlaceholderText('Buscar respuesta o atajo…'), { target: { value: 'contraentrega' } });
+  fireEvent.change(screen.getByPlaceholderText('Buscar respuesta o atajo…'), { target: { value: 'contraentregamayorista' } });
   fireEvent.click(screen.getByText('¿Manejan pago contraentrega?'));
   expect(pick).toHaveBeenCalledWith(expect.stringMatching(/^No manejamos pago contraentrega/)); expect(toggle).toHaveBeenCalledWith(false);
   expect(screen.queryByText('Saludo inicial')).toBeNull();

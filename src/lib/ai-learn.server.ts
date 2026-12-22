@@ -9,6 +9,7 @@ import { redact } from './ai';
 import { loadAlone } from './ai-alone.server';
 import { findProfile } from './ai-writer.server';
 import { DENIES } from './inventory';
+import { CUSTOMERS_ONLY } from './monitor';
 import type { Session } from './ai.server';
 
 type Client = Session['admin'];
@@ -92,7 +93,7 @@ export async function learn(db: Client, org: string, now = Date.now()): Promise<
       pairs.push({ customer: m.body, reply: f.final, conversation: f.ai_drafts!.conversation_id, note: NOTE.edited });
     }
     // 2. Chats que terminaron bien: lo que respondió la persona del equipo.
-    const won = await db.from('conversations').select('id').eq('org_id', org).in('stage', GOOD_STAGES).gte('updated_at', since).order('updated_at', { ascending: false }).limit(CHATS);
+    const won = await db.from('conversations').select('id').eq('org_id', org).or(CUSTOMERS_ONLY).in('stage', GOOD_STAGES).gte('updated_at', since).order('updated_at', { ascending: false }).limit(CHATS);
     check(won.error);
     for (const chat of won.data ?? []) {
       const rows = await db.from('messages').select('from_me,type,body,sender_user_id,draft_id').eq('conversation_id', chat.id).order('t').limit(80);

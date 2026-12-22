@@ -36,7 +36,7 @@ const ACTIONS = ['comprar', 'quiero', 'quisiera', 'necesito', 'buscando', 'vende
 /** Palabras correctas que se parecen a una de las de arriba: no se tocan. */
 const REAL = new Set('compra compras correo correos carrera quieres quiere necesita necesitas vende vendes tiene camaras camara camioneros pantalla pantallas cargar cargas consola manual medida medidas bodegas fiestas maletin mascara postal postales parte partes portatil celular celulares'.split(' '));
 /** Cuántas letras hay que cambiar para pasar de una a otra; deja de contar al pasar de `max`. */
-function distance(a: string, b: string, max: number) {
+export function distance(a: string, b: string, max: number) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))); row = next; }

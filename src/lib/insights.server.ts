@@ -8,6 +8,7 @@ import { callInfo, isMissed } from './calls';
 import { audit, listPeople, type Session } from './commerce.server';
 import { loadConfig } from './ingest.server';
 import { buildInsights, factsFor, periodIn, PERIODS, spanOf, type Analysis, type Insights, type Period } from './insights';
+import { CUSTOMERS_ONLY } from './monitor';
 import { adminOnly, readAll } from './reports.server';
 
 const MAX_MESSAGES = 30_000; const MAX_CHATS = 10_000;
@@ -24,18 +25,19 @@ async function collect(s: Session, org: string, period: Period): Promise<Insight
   const [config, people, lines, chats, messages, tasks, drafts, stages] = await Promise.all([
     loadConfig(s.admin, org), listPeople(s),
     s.mine.from('whatsapp_lines').select('id,display_name,advisor_id,status,send_enabled').is('deleted_at', null).order('display_name').then(must),
-    readAll(MAX_CHATS, (a, b) => s.mine.from('conversations').select('id,line_id,assigned_to,stage,waiting,waiting_since,last_from_me,last_t,first_t,models,products,cold,contacts(display_name)').order('last_t', { ascending: false, nullsFirst: false }).order('id').range(a, b)),
+    readAll(MAX_CHATS, (a, b) => s.mine.from('conversations').select('id,line_id,assigned_to,stage,waiting,waiting_since,last_from_me,last_t,first_t,models,products,cold,contacts(display_name)').or(CUSTOMERS_ONLY).order('last_t', { ascending: false, nullsFirst: false }).order('id').range(a, b)),
     // Del más nuevo al más antiguo: si se llega al tope, lo de ahora queda completo.
     readAll(MAX_MESSAGES, (a, b) => s.mine.from('messages').select('id,conversation_id,line_id,t,from_me,is_auto,source,type,ack,sender_user_id,duration,extra').gte('t', since).order('t', { ascending: false }).order('id').range(a, b)),
     readAll(MAX_CHATS, (a, b) => s.mine.from('tasks').select('id,assigned_to,due_at,done').eq('done', false).order('id').range(a, b)),
     readAll(MAX_CHATS, (a, b) => s.mine.from('ai_drafts').select('id,status,body').gte('created_at', from).lt('created_at', to).order('id').range(a, b)),
     readAll(MAX_CHATS, (a, b) => s.mine.from('stage_history').select('id,conversation_id,to_stage,by_user,at').gte('at', new Date(span.before.start).toISOString()).order('id').range(a, b)),
   ]);
+  const customers = new Set(chats.rows.map((c) => c.id)); // Sin los números internos.
   return buildInsights({
     now, period, config, people, partial: [chats, messages, tasks, drafts, stages].some((r) => r.partial),
     lines: lines.map((l) => ({ id: l.id, name: l.display_name ?? 'Sin nombre', advisor: l.advisor_id, status: l.status, sendEnabled: l.send_enabled })),
     chats: chats.rows.map((c) => ({ id: c.id, name: c.contacts?.display_name ?? 'Oculto por WhatsApp', line: c.line_id, assigned: c.assigned_to, stage: c.stage, waiting: c.waiting ?? false, since: time(c.waiting_since), lastOut: c.last_from_me ?? false, lastT: time(c.last_t), firstT: time(c.first_t), interest: redact((c.models?.length ? c.models : c.products ?? []).slice(0, 2).join(', ')), cold: c.cold ?? false })),
-    messages: messages.rows.map((m) => {
+    messages: messages.rows.filter((m) => chats.partial || customers.has(m.conversation_id)).map((m) => {
       const call = m.type === 'call_log' ? callInfo(m.extra, m.duration) : null;
       const by = m.sender_user_id ?? (call && m.extra && typeof m.extra === 'object' && !Array.isArray(m.extra) && typeof m.extra['by'] === 'string' ? m.extra['by'] : null);
       return { chat: m.conversation_id, line: m.line_id, t: Date.parse(m.t), out: m.from_me, auto: m.is_auto ?? false, source: m.source, type: m.type, ack: m.ack, by, answered: !!call && (m.from_me ? !isMissed(call) : ['answered', 'accepted'].includes(call.outcome)) };

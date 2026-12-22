@@ -110,6 +110,8 @@ const toCustomer = (c: Row): Customer => ({
   chats: c.conversations.map((v) => ({ id: v.id, lineId: v.line_id, stage: v.stage, lastT: v.last_t, assignedTo: v.assigned_to, preview: v.last_message_preview, served: readServed(v.metrics) })).sort((a, b) => (b.lastT ?? '').localeCompare(a.lastT ?? '')),
 });
 export const CUSTOMER_PAGE = 24;
+/** Los números y usuarios internos (Configuración → Monitoreo) no son clientes. */
+const NOT_INTERNAL = 'custom_fields->>internal.is.null,custom_fields->>internal.neq.true';
 export interface CustomerView { search: string; lineId: string; stage: string; page: number }
 /** Trae solo una página (la primera es 0) y cuántos clientes hay en total. */
 export function useCustomers({ search, lineId, stage, page }: CustomerView) {
@@ -119,7 +121,7 @@ export function useCustomers({ search, lineId, stage, page }: CustomerView) {
     queryKey: ['crm-contacts', user?.id, search, lineId, stage, page], enabled: !!user && profileReady, placeholderData: keepPreviousData,
     queryFn: async () => {
       // `match` filtra sin quitar de la ficha los demás chats del cliente.
-      let request = lineId || stage ? supabase.from('contacts').select(`${FIELDS},match:conversations!inner(id)`, { count: 'exact' }).is('deleted_at', null) : supabase.from('contacts').select(FIELDS, { count: 'exact' }).is('deleted_at', null);
+      let request = lineId || stage ? supabase.from('contacts').select(`${FIELDS},match:conversations!inner(id)`, { count: 'exact' }).is('deleted_at', null).or(NOT_INTERNAL) : supabase.from('contacts').select(FIELDS, { count: 'exact' }).is('deleted_at', null).or(NOT_INTERNAL);
       if (lineId) request = request.eq('match.line_id', lineId);
       if (stage) request = request.eq('match.stage', stage);
       const term = search.replace(/[%_,(){}"\\*]/g, ' ').replace(/\s+/g, ' ').trim(); // Sin símbolos con significado en la consulta.
@@ -142,7 +144,7 @@ export function useCustomerCounts(lineIds: string[]) {
     queryKey: ['crm-contacts', 'counts', user?.id, lineIds], enabled: !!user && profileReady, placeholderData: keepPreviousData,
     queryFn: async () => {
       const count = async (lineId?: string) => {
-        const base = supabase.from('contacts').select(lineId ? 'id,match:conversations!inner(id)' : 'id', { count: 'exact', head: true }).is('deleted_at', null);
+        const base = supabase.from('contacts').select(lineId ? 'id,match:conversations!inner(id)' : 'id', { count: 'exact', head: true }).is('deleted_at', null).or(NOT_INTERNAL);
         const r = await (lineId ? base.eq('match.line_id', lineId) : base);
         if (r.error) throw r.error;
         return r.count ?? 0;

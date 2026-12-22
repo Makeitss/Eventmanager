@@ -1,5 +1,5 @@
 // Redacta la respuesta de Respi. Solo servidor. Da precios únicamente con etiquetas que el código cambia por el valor del inventario, y si no sabe algo propone un mensaje que no lo afirma, para que lo revise una persona.
-import { wholesale } from './quick-replies';
+import { quickReply } from './quick-answer';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
@@ -8,10 +8,10 @@ import { AiError, ask, quick, timeLeft, type Keys } from './ai-providers.server'
 import { acceptPick, CASE_KEYS, CASES, casesForPrompt, isCase, keepGoing, SECTIONS, signalOf, summaryText, UNCLEAR, UNKNOWN, UNSURE, wasFallback, type CaseKey } from './handoff';
 import { objectionGuide } from './sales-guide';
 import { cited, research, type Page } from './research.server';
-import { brandOf, brandsAsked, canQuote, catalog, cop, DENIES, displayName, kindOf, kindsAsked, matchProducts, ofKind, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutBattery, withoutTags, type Product } from './inventory';
+import { brandOf, brandsAsked, canQuote, catalog, cop, DENIES, displayName, isUsed, kindOf, kindsAsked, matchProducts, ofKind, quote, quotedIn, quoteProblem, spelled, unconfirmedStock, unpriced, withoutBattery, withoutTags, type Product } from './inventory';
 import { CONDUCT, guideText, sayOf, guide as playsFor, asksInfo } from './playbook';
 import { acceptForeign, foreignIn, foreignReply, MIXED, unsure } from './foreign';
-import { ASKS_ADVICE, compose, direct, faq, ignores, LEAKS, needsPrice, PRICE_ASK, toneOf, YES, polish, repeats, unknownModels, usedAsNew, wishOf, wishText, type Wish } from './wishes';
+import { ASKS_ADVICE, compose, direct, faq, ignores, LEAKS, needsPrice, PRICE_ASK, toneOf, YES, modelsIn, polish, repeats, unknownModels, usedAsNew, wishOf, wishText, type Wish } from './wishes';
 
 type Client = SupabaseClient<Database>;
 export type Profile = Database['public']['Tables']['ai_training_profiles']['Row'];
@@ -283,6 +283,18 @@ export async function write(db: Client, org: string, advisorId: string | null, t
 export const freshOf = (turns: Turn[]) => { const last = turns.slice(turns.map((t) => t.out).lastIndexOf(true) + 1).map((t) => t.body); const text = last.filter((b) => !/^\[[^\]]+\]$/.test(b.trim())); return (text.length ? text : last).join('\n'); }; // Un «[adjunto]» no es texto del cliente.
 const sourcesOf = (products: Product[], items: string[], topic: Set<string>) => [...products.map((p) => p.name), ...items.filter((k) => [...words(k.split(':')[0]!)].some((w) => topic.has(w))).map((k) => k.split(':')[0]!)].slice(0, 5);
 
+/** La respuesta rápida que toca, si el mensaje es una de esas preguntas. `product`: en el mismo mensaje también pide un equipo. */
+function quickFor(fresh: string, turns: Turn[], business: string, wish: Wish) {
+  const low = fresh.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const quick = quickReply({ fresh, turns, business, product: wish.focus ? displayName(wish.focus.name) : wish.model && !wish.missing ? wish.model.label : '', exact: exactOf(wish) });
+  const names = modelsIn(fresh).length > 0 || kindsAsked(fresh).length > 0 || brandsAsked(fresh).length > 0;
+  // «¿Cuánto vale y tienen garantía?» del equipo del que ya hablan: también hay que darle el precio.
+  const price = /\bcuanto (?:vale|cuesta|sale)/.test(quick?.rest ?? '') || (PRICE_ASK.test(quick?.rest ?? '') && !quick?.shortcuts.some((x) => /^\/(?:precio|descuento|comparacion|pagos)$/.test(x)));
+  return quick && { ...quick, product: !quick.person && !/mayorista$/.test(quick.shortcuts[0] ?? '') && (price || (names && (PRICE_ASK.test(low) || /\b(?:busco|buscando|quiero|quisiera|necesito|me interesa|interesad[oa] en)\b/.test(low)))) };
+}
+/** Lo que el inventario dice del equipo elegido: si es usado y cómo está su batería. */
+export const exactOf = (wish: Wish) => (wish.focus ? { used: isUsed(wish.focus), battery: /Salud de batería: ([^.]+)\./.exec(wish.focus.details)?.[1] ?? '' } : null);
+
 /** Copiloto: un borrador que una persona revisa (o el contador envía) antes de que salga. */
 async function writeDraft(db: Client, org: string, advisorId: string | null, turns: Turn[], customer: Customer | null, instruction: string, inventory: Product[], deadline?: number): Promise<Written> {
   const { keys, model, versionId, history, products, topic, items, samples, clean, about, business, fixed, facts, plainFacts, talk, client, wish, ...base } = await prepare(db, org, advisorId, turns, customer, inventory, '', false, undefined, deadline);
@@ -310,6 +322,9 @@ async function writeDraft(db: Client, org: string, advisorId: string | null, tur
   // Pidió algo que no tiene nada que ver con la tienda: el borrador lo dice, salvo que el asesor pida otra cosa.
   const foreign = asked || sensitive || signalOf(fresh) || history.at(-1)?.out ? null : foreignIn(fresh, turns.filter((x) => x.out).at(-1)?.body ?? '');
   if (foreign && !foreign.mixed) return done({ reply: foreignReply({ name: customer?.name ?? '', greet: turns.some((x) => x.out) ? null : dayPart(), talking: wish.picks.length > 0, topic: !!foreign.topic, sent: turns.filter((x) => x.out).slice(-4).map((x) => x.body) }), silent: false, needsHuman: false, reason: '', nextStep: '', missing: [], sources: [] });
+  // Las respuestas rápidas del dueño también ahorran la IA en los borradores del equipo.
+  const rapid = asked || signalOf(fresh) || history.at(-1)?.out ? null : quickFor(fresh, turns, business, wish);
+  if (rapid?.reply && !rapid.product) return done({ reply: rapid.reply, silent: false, needsHuman: false, reason: '', nextStep: '', missing: [], sources: [], byCode: `respuesta rápida ${rapid.shortcuts.join(' y ')}, sin gastar la IA` });
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0 && timeLeft(keys) < 25_000) break; // Sin tiempo para otro intento: sigue con lo que tiene.
     const a = await ask(keys, model, { system: system + correction, user, schema: SCHEMA, shape: answer, maxTokens: 1200 });
@@ -465,7 +480,7 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
   const low = fresh.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const closing = /lo dejemos listo\?|Te gustaría llevar ese/.test([...turns].reverse().find((t) => t.out)?.body ?? '') && YES.test(low) && low.length < 60 && !PRICE_ASK.test(low) ? 'elige' as const : null;
   // Propuso un valor por el equipo elegido: si alcanza, compra; si es menos, la rebaja la decide una persona.
-  const bid = wish.focus && wish.budget && /\d/.test(low) && /pensado invertir/.test([...turns].reverse().find((t) => t.out)?.body ?? '') ? (wish.budget < wish.focus.price! ? 'descuento' as const : 'elige' as const) : null;
+  const bid = wish.focus && wish.budget && /\d/.test(low) && /pensado invertir|mejorar el precio de/.test([...turns].reverse().find((t) => t.out)?.body ?? '') ? (wish.budget < wish.focus.price! ? 'descuento' as const : 'elige' as const) : null;
   const must = mustHandOff(fresh, turns, inventory) ?? closing ?? bid;
   // «¿Cuánto vale? La quiero comprar ya»: primero se le da el precio; si confirma, pasa a una persona.
   const forced = wish.focus && PRICE_ASK.test(low) && (must === 'elige' || must === 'repite') && !turns.some((t) => t.out && t.body.includes(cop(wish.focus!.price!))) ? null : must;
@@ -507,20 +522,28 @@ async function writeAlone(db: Client, org: string, advisorId: string | null, tur
     model: used, versionId, tokensIn, tokensOut, latency: Date.now() - started,
   });
   if (foreign && !foreign.mixed) { byCode = 'pidió algo ajeno a la tienda'; return result(notOurs(), ''); }
-  if (person) {
+  const rapid = forced || turns.at(-1)?.out !== false ? null : quickFor(fresh, turns, business, wish);
+  if (person && !rapid) {
     tip = wish.missing ? `Confírmale el precio del ${wish.missing} y para cuándo lo consigues.` : `Pídele los datos para cotizarle ${wish.outside || wish.kinds.join(', ').toLowerCase()}.`;
     return result(holding(customer?.name ?? ''), `${CASES[person].label}. El cliente pide el precio de ${wish.missing || wish.outside || wish.kinds.join(', ').toLowerCase()}.`, person);
   }
-  // Venta al por mayor: las respuestas rápidas del dueño salen al instante; la cotización, un descuento o un mejor precio los ve una persona.
-  const bulk = !forced && turns.at(-1)?.out === false && !signalOf(fresh) ? wholesale(fresh, turns) : null;
-  if (bulk?.handoff) { tip = 'Prepárale la cotización de distribuidor con las referencias y cantidades que pidió.'; byCode = 'mayorista: lo cotiza una persona'; return result(holding(customer?.name ?? ''), `${CASES.mayorista.label}. Pide cotizar al por mayor, un descuento o un mejor precio.`, 'mayorista'); }
-  if (bulk?.reply && !sent.includes(bulk.reply)) { byCode = 'respuesta rápida de mayorista, sin gastar la IA'; return result(greet && !/^¡hola/i.test(bulk.reply) ? `Hola, ${greet}. ${bulk.reply}` : bulk.reply, ''); }
   // Lo que sale si la IA no responde o no pasa los controles: los productos que pidió, con su precio, escritos por el código.
-  const ready = () => {
-    const o = { name: customer?.name || nameSaid(turns.filter((x) => !x.out).map((x) => x.body).join('\n')), greet, fresh, business, shown: lastOut, tone: wish.focus ? [...turns].reverse().filter((x) => !x.out).map((x) => toneOf(wish.focus!, x.body)).find(Boolean) ?? '' : '', advice: ASKS_ADVICE.test(fresh) };
+  const ready = (hello = greet, text = fresh) => {
+    const o = { name: customer?.name || nameSaid(turns.filter((x) => !x.out).map((x) => x.body).join('\n')), greet: hello, fresh: text, business, shown: lastOut, tone: wish.focus ? [...turns].reverse().filter((x) => !x.out).map((x) => toneOf(wish.focus!, x.body)).find(Boolean) ?? '' : '', advice: ASKS_ADVICE.test(fresh) };
     const fits = (text: string) => (text && !repeats(text, sent) ? text : '');
     return fits(compose(wish, o)) || (sent.length ? fits(compose(wish, { ...o, other: true })) || (wish.focus && PRICE_ASK.test(low) ? fits(compose(wish, { ...o, again: true })) : '') : '');
   };
+  // Las respuestas rápidas del dueño salen tal cual y al instante. Lo que ofrecen consultar, una cotización o un descuento por volumen los ve una persona.
+  if (rapid?.person) {
+    byCode = 'respuesta rápida: sigue una persona';
+    if (rapid.person === 'mayorista') tip = 'Prepárale la cotización de distribuidor con las referencias y cantidades que pidió.';
+    return result(holding(customer?.name ?? ''), rapid.person === 'mayorista' ? `${CASES.mayorista.label}. Pide cotizar al por mayor, un descuento o un mejor precio.` : `${CASES[rapid.person].label}. Aceptó que se lo consultemos o volvió a pedirlo.`, rapid.person);
+  }
+  if (rapid) {
+    // También pide un equipo o su precio: se contestan las dos cosas, con el inventario; si el código no puede, lo hace la IA.
+    const product = rapid.product ? ready(null, rapid.rest || fresh) : '';
+    if (!rapid.product || product) { byCode = `respuesta rápida ${rapid.shortcuts.join(' y ')}, sin gastar la IA`; return result([product && greet ? `Hola, ${greet}.` : '', rapid.reply, product].filter(Boolean).join(' '), ''); }
+  }
   // Lo que el código ya sabe contestar no espera a la IA ni gasta su cupo.
   if (!forced && turns.at(-1)?.out === false) {
     const plainFact = faq(fresh, business); const hello = greet ? `Hola, ${greet}. Te comunicas con ALVAGARA. ` : '';

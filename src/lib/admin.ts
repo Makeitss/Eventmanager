@@ -31,12 +31,21 @@ export const EXPORTS = {
   google: 'Contactos para Google (CSV)',
   seguimiento: 'Lista de seguimiento',
   oportunidades: 'Oportunidades de cierre',
+  anuncios: 'Resultados por anuncio (solo cifras)',
 } as const;
 export type ExportKind = keyof typeof EXPORTS;
 /** Estos se toman completos: no dependen del periodo. */
 export const WHOLE: readonly ExportKind[] = ['clientes', 'google', 'seguimiento', 'oportunidades'];
 export const exportInput = z.object({ kind: z.enum(Object.keys(EXPORTS) as [ExportKind, ...ExportKind[]]), range: rangeInput })
   .refine((e) => e.kind !== 'mensajes' || !!e.range.lineId, 'Elige una línea para exportar sus mensajes');
+
+/** Filtros de la tabla de conversaciones del Dashboard. */
+export const ONLY = { all: 'Todas', waiting: 'Esperando respuesta', unread: 'Sin leer', cold: 'Frías', wholesale: 'Mayoristas', calls: 'Con llamadas', missed: 'Llamadas perdidas', fresh: 'Nuevas', late: 'Fuera de tiempo' } as const;
+export type Only = keyof typeof ONLY;
+export const MONITOR_PAGE = 50;
+export const chatsInput = z.object({ range: rangeInput, only: z.enum(Object.keys(ONLY) as [Only, ...Only[]]), stage: z.string().max(60), search: z.string().max(80), limit: z.number().int().min(1).max(500) });
+export type ChatsInput = z.infer<typeof chatsInput>;
+export const reviewInput = z.object({ conversationId: id });
 
 export type Cell = string | number | null;
 /** `choices`: columnas con lista desplegable (índice → opciones). */

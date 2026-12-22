@@ -6,17 +6,18 @@ import type { Json } from '@/integrations/supabase/types';
 import { inventedNumbers, NIGHT_DEFAULT, nightInput, redact, scrub, type AloneSettings, type NightSettings } from './ai';
 import { handoffFor, readAlone } from './ai-alone.server';
 import { AiError, ask, testKey, type Keys } from './ai-providers.server';
-import { dayPart, decryptKeys, encryptKeys, findProfile, freshOf, nameSaid, reallySaid, verify, type Stored, type Turn } from './ai-writer.server';
+import { dayPart, decryptKeys, encryptKeys, exactOf, findProfile, freshOf, nameSaid, reallySaid, verify, type Stored, type Turn } from './ai-writer.server';
 import { inBusinessHours } from './analysis/rules';
 import { handOverBySystem } from './commerce.server';
 import { loadConfig, type IngestLine } from './ingest.server';
 import { CASES, signalOf } from './handoff';
-import { catalog, type Product } from './inventory';
+import { catalog, displayName, kindsAsked, type Product } from './inventory';
 import { productsForAi } from './inventory.server';
 import { acceptForeign } from './foreign';
 import { alienMessage, careMessage, courtesy, dealMessage, hoursText, lastClose, MAX_NIGHT, moreAbout, nextOpen, nightCompose, nightMessage, nightProblem, notOurs, onlyHello, opening, thingOf, unsureMessage, wantsDeal, type Night } from './night';
 import { guideText } from './playbook';
-import { faq, polish, wishOf } from './wishes';
+import { faq, modelsIn, polish, wishOf } from './wishes';
+import { quickReply } from './quick-answer';
 import type { Session } from './ai.server';
 
 type Client = Session['admin'];
@@ -107,6 +108,9 @@ export async function nightReply(keys: Keys, n: Night, turns: Turn[], store: Sto
   if (signal && CARE.has(signal) && !(wish.focus && signal === 'no_entendido')) return { ...out(careMessage(n)), need: `${CASES[signal].label}: ${said}`.slice(0, 160) };
   if (n.sent && courtesy(n.fresh, /\?\s*$/.test(lastOut))) return { ...out(`¡Con gusto! Quedamos pendientes ${n.when}.`.replace('m..', 'm.')), need: '' };
   const more = moreAbout(n, thing, lastOut); if (more) return out(more);
+  // Las respuestas rápidas del dueño, menos las de precio, descuento, crédito y pago: esas esperan a que abran.
+  const quick = signal ? null : quickReply({ fresh: n.fresh, turns, business: store.business, product: wish.focus ? displayName(wish.focus.name) : '', exact: exactOf(wish), night: true });
+  if (quick?.reply && !wantsDeal(n, wish, lastOut) && !kindsAsked(n.fresh).length && !modelsIn(n.fresh).length) { why = `respuesta rápida ${quick.shortcuts.join(' y ')}, sin gastar la IA`; return out(opening(n) + quick.reply.replace(/^¡Hola! Bienvenido a ALVAGARA\. /, '')); }
   if (wantsDeal(n, wish, lastOut)) return out(dealMessage(n, thing, sent));
   const ready = () => nightCompose(wish, n, store.business, sent, lastOut) || unsureMessage(n, theirs.slice(0, -n.fresh.split('\n').length), sent) || nightMessage(n);
   if (!keys.groq && !keys.nvidia) why = 'porque falta la clave propia del modo noche';

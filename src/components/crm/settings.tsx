@@ -14,6 +14,7 @@ import { shortDate, usePeople } from '@/lib/crm/commerce';
 import { useOrgSettings, useSendingPaused, type OrgSettings } from '@/lib/crm/data';
 import { changeGlobalSending } from '@/lib/send.functions';
 import { AccessRequests } from './access-requests';
+import { MonitorSettings } from './monitor-settings';
 
 const DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 export function Settings() {
@@ -22,6 +23,7 @@ export function Settings() {
     {org ? <Rules key={JSON.stringify(org)} org={org}/> : <p>{user ? 'Cargando…' : 'Inicia sesión para cambiar estos ajustes.'}</p>}
     <AccessRequests/>
     <div className="settings-section"><h2>Seguridad de los envíos</h2><div className="setting-row"><div><strong>Envíos de WhatsApp</strong><p>Al pausar, ninguna línea puede enviar. Cada línea tiene además su propio interruptor en Líneas.</p></div><GlobalSending/></div><div className="setting-row"><div><strong>Confirmaciones de lectura</strong><p>Los clientes no reciben confirmaciones automáticas</p></div><span className="offline-label">Desactivadas</span></div></div>
+    {role === 'admin' && <MonitorSettings/>}
     {role === 'admin' && <Retention/>}
     {role === 'admin' && <ClearCache/>}
     {user && <Activity/>}
@@ -123,7 +125,7 @@ const ACTIONS: Record<string, string> = {
   export_created: 'Descargó un exporte', contact_exported: 'Descargó los datos de un cliente', contact_erased: 'Eliminó los datos de un cliente', retention_purge: 'Eliminó clientes sin actividad', consent_granted: 'Registró una autorización de datos', consent_revoked: 'Registró el retiro de una autorización',
   contact_updated: 'Editó la ficha de un cliente', chat_assigned: 'Asignó un chat', member_created: 'Creó una cuenta', member_updated: 'Cambió una cuenta', member_password_reset: 'Restableció una contraseña', inventory_imported: 'Cargó el inventario',
   ai_key_saved: 'Guardó una clave de IA', ai_key_removed: 'Quitó una clave de IA', ai_auto_send: 'Cambió el contador de respuesta', customers_reset: 'Borró los datos de todos los clientes',
-  ai_on: 'Encendió a Respi', ai_off: 'Apagó a Respi', ai_night_on: 'Encendió el modo noche', ai_night_off: 'Apagó el modo noche',
+  ai_on: 'Encendió a Respi', ai_off: 'Apagó a Respi', ai_night_on: 'Encendió el modo noche', ai_night_off: 'Apagó el modo noche', monitor_saved: 'Cambió el monitoreo',
 };
 const PAGE = 20;
 function Activity() {
