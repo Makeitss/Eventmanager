@@ -111,6 +111,7 @@ use the editor.
 - The video never leaves the browser: src/lib/ads/measure.ts measures light, shake, pace and fingerprints there and sends at most 12 JPEG frames and two minutes of audio. AVI is not supported.
 - Gemini (src/lib/gemini.server.ts) is another explicit exception to the AI gateway rule, with its own key stored encrypted as `gemini` in the general profile. Only this section uses it, always with store: false, and it receives only the ad and the form: never chats or customers.
 - analyze makes two calls: perceive.ts copies what is seen and heard; the second judges it, using only verified texts. Quotes that are not in the ad are dropped (dropUnbacked) and claims nobody gave are flagged (unverifiedClaims). If the second fails, the score is partial and says so. At most DAILY reviews in 24 hours.
+- CSS classes here use the `pieza-` prefix: ad blockers (EasyList) hide .ads-block, .ads-item and .ads-list, which left the report and the list blank. ads-screen.test.tsx guards it.
 - The score is an estimate and the UI must say so. Never advise cash on delivery: ALVAGARA does not offer it.
 - ad_reviews is written only with the service role and is created from docs/PUESTA_EN_MARCHA.md; until it exists the section still analyzes and warns that nothing is saved.
 
