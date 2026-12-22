@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useServerFn } from '@tanstack/react-start';
 import { ExternalLink, Globe, PenLine, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { OFFLINE } from '@/lib/commerce';
 import { RESEARCH, type SignedAdvice } from '@/lib/ai';
 import { askRespi } from '@/lib/ai.functions';
 
@@ -15,7 +16,7 @@ export function AskRespi({ chatId, onUse, children }: { chatId: string; onUse: (
   async function ask(text: string, online = false) {
     const q = text.trim(); if (q.length < 3 || asking) return;
     setWeb(online || RESEARCH.test(q)); setAsking(q); setError(''); setQuestion('');
-    const r = await request({ data: { conversationId: chatId, question: q, before: talk.slice(-6), web: online } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' }));
+    const r = await request({ data: { conversationId: chatId, question: q, before: talk.slice(-6), web: online } }).catch(() => OFFLINE);
     setAsking('');
     if (r.ok) setTalk((t) => [...t, r.data]); else { setError(r.error); setQuestion(q); }
   }

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
+import { OFFLINE } from '@/lib/commerce';
 import { aloneInput, autoInput, behaviour, emptyBehaviour, exampleInput, keyInput, KINDS, lineKeyInput, knowledgeInput, MODELS, PROVIDERS, starter, type AloneSettings, type Behaviour, type KnowledgeInput, type Provider, type Reply, type TrainingData } from '@/lib/ai';
 import { getTraining, removeExample, removeKnowledge, saveAiKey, saveAloneMode, saveAutoSend, saveRespiLineKey, saveExample, saveKnowledge, saveTraining, testTraining } from '@/lib/ai.functions';
 import type { Result } from '@/lib/commerce';
@@ -24,7 +25,7 @@ export function Training() {
   const { data, error } = useQuery({ queryKey, enabled: !!user && profileReady, queryFn: async () => { const r = await load(); if (!r.ok) throw new Error(r.error); return r.data; } });
   const [who, setWho] = useState<string | null>(null); const [stock, setStock] = useState(false);
   const save: Save = async (request, done) => {
-    const r = await request.catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' }));
+    const r = await request.catch(() => OFFLINE);
     if (r.ok) toast.success(done); else toast.error(r.error);
     await Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ['crm-org'] })]);
     return r.ok;

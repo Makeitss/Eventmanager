@@ -456,31 +456,6 @@ export const ALERT_DEFAULTS = {
   enabled: true, wait_minutes: 15, repeat_minutes: 30, ignore_after_hours: 48, stale_line_minutes: 30,
   only_business_hours: true, windows_notification: true /* → en el CRM: notificación del navegador/push */,
 };
-export function waitingList<T extends { waiting: boolean; waiting_sec: number | null; waiting_raw_sec: number | null }>(convs: T[], st = ALERT_DEFAULTS): T[] {
-  const lo = st.wait_minutes * 60, hi = st.ignore_after_hours * 3600;
-  return convs
-    .filter((c) => c.waiting && c.waiting_sec != null && c.waiting_sec >= lo && (c.waiting_raw_sec || c.waiting_sec) <= hi)
-    .sort((a, b) => (b.waiting_sec! - a.waiting_sec!));
-}
-export function alertShouldRun(cfg: Config, st = ALERT_DEFAULTS, now = Math.floor(Date.now() / 1000)) {
-  return st.enabled && (!st.only_business_hours || inBusinessHours(now, cfg));
-}
-/** Mensajes de "línea sin datos" (alerts.line_problem) → úsalos como `reason` en el CRM. */
-export function lineProblem(hb: { at?: number; tabs?: { page?: string | { state?: string }; frozen?: boolean }[] } | null, now: number, lastSync?: number | null): string {
-  if (!hb || now - (hb.at ?? 0) > 25 * 60)
-    return "No llegan datos de esa línea. Revisa que WhatsApp esté vinculado y el puente (bridge) en línea; si usa la extensión, abre web.whatsapp.com en ese perfil y presiona F5.";
-  const tabs = hb.tabs ?? [];
-  if (!tabs.length) return "No hay ninguna pestaña de WhatsApp Web abierta en ese perfil. Ábrela en web.whatsapp.com.";
-  const states = tabs.map((t) => (typeof t.page === "object" && t.page ? t.page.state : null));
-  if (tabs.some((t) => t.frozen)) return "Chrome puso a dormir la pestaña de WhatsApp. Agrega web.whatsapp.com a 'Mantener siempre activos estos sitios' y presiona F5.";
-  if (tabs.some((t) => t.page === "recargada")) return "Chrome había descargado la pestaña de WhatsApp; la extensión la volvió a cargar.";
-  if (states.includes("sin_libreria")) return "WhatsApp Web se actualizó y la librería de lectura (wa-js) no es compatible. Hay que actualizarla.";
-  if (states.includes("sin_sesion")) return "WhatsApp cerró la sesión y pide el código QR. Escanéalo con el celular de esa línea.";
-  if (states.includes("sin_extension")) return "La pestaña de WhatsApp se abrió antes de recargar la extensión. Presiona F5.";
-  if (states.includes("error_servidor")) return "La extensión no logra enviar al servidor. Revisa la clave de acceso.";
-  if (states.includes("cargando")) return "WhatsApp Web sigue cargando. Si no termina, presiona F5.";
-  return "La extensión responde pero no envía lecturas. Presiona F5 en WhatsApp Web.";
-}
 
 // ---------------------------------------------------------------------------------------------
 // Prioridad de seguimiento (exportar_seguimiento.py) y puntaje de oportunidad (exportar_oportunidades.py)

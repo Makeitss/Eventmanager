@@ -128,6 +128,13 @@ export async function dashboard(s: Session, range: RangeInput): Promise<Dashboar
   };
 }
 
+/** Resultados por anuncio de los últimos días, para juzgar una pieza por los compradores que trae. */
+export async function adsSince(s: Session, org: string, days: number): Promise<AdRow[]> {
+  const period = { start: new Date(Date.now() - days * 86_400_000).toISOString(), end: new Date(Date.now() + 60_000).toISOString() };
+  const [config, read] = await Promise.all([loadConfig(s.admin, org), readChats(s, null, period)]);
+  return adReport(read.rows.map(toReport), period.start, period.end, config.sla_minutes);
+}
+
 // ---------- Llamadas ----------
 export interface CallsData { calls: CallRow[]; people: Record<string, { name: string; phone: string; doNotContact: boolean }>; toReturn: string[]; partial: boolean }
 export async function calls(s: Session, range: RangeInput): Promise<CallsData> {

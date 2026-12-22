@@ -6,7 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Result } from '@/lib/commerce';
 import { getPeople } from '@/lib/commerce.functions';
 import { useAuth } from './auth';
-import { formatPhone, PAGE } from './data';
+import { formatPhone } from './data';
 
 export const shortDate = (iso: string) => new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' });
 

@@ -34,6 +34,8 @@ export type ContactInput = z.infer<typeof contactInput>;
 export type TaskInput = z.infer<typeof taskInput>;
 export type TaskResult = z.infer<typeof taskResult>;
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+/** Cuando la petición no llega al servidor. */
+export const OFFLINE = { ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' };
 export interface Person { id: string; name: string }
 
 /** Traspasa un chat quien lo tiene, quien toma uno libre o uno que atiende Respi, o un administrador o supervisor. */

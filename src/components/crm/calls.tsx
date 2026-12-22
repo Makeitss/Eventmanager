@@ -10,7 +10,6 @@ import { supabase } from '@/integrations/supabase/client';
 import type { RangeInput } from '@/lib/admin';
 import { getCalls } from '@/lib/admin.functions';
 import { callInfo, callInput, callReport, callTime, isMissed, OUTCOMES, outcomeLabel, type CallRow, type Outcome } from '@/lib/calls';
-import { toLocalInput } from '@/lib/commerce';
 import { saveCall } from '@/lib/commerce.functions';
 import { useAuth } from '@/lib/crm/auth';
 import { shortDate, useCanEdit, useSave } from '@/lib/crm/commerce';

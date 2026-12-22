@@ -5,13 +5,13 @@ import { useServerFn } from '@tanstack/react-start';
 import { ArrowRight, CircleAlert, CircleCheck, Info, KeyRound, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { OFFLINE } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
 import { analystKeyInput, clock, PERIODS, spell, spellSeconds, type Advisor, type Analysis as Answer, type Client, type Insights, type Period } from '@/lib/insights';
 import { askAnalyst, getInsights, setAnalystKey } from '@/lib/insights.functions';
 import { Respi } from './respi';
 
 const IDEAS = ['¿Cuántas personas hay en visto en este momento?', '¿Cómo están trabajando los asesores?', '¿Cuántos mensajes por minuto envía cada asesor?', '¿Qué está frenando las ventas?', 'Dame un informe completo de la operación'];
-const OFFLINE = 'No hay conexión con el servidor. Intenta de nuevo.';
 const n = (value: number) => value.toLocaleString('es-CO');
 
 export function Analysis() {
@@ -67,7 +67,7 @@ function Analyst({ period, ready }: { period: Period; ready: boolean }) {
   async function ask(text: string) {
     const q = text.trim(); if (q.length < 3 || asking) return;
     setAsking(q); setError(''); setQuestion('');
-    const r = await request({ data: { question: q, period, before: talk.slice(-3).map((a) => ({ question: a.question, answer: a.answer })) } }).catch(() => ({ ok: false as const, error: OFFLINE }));
+    const r = await request({ data: { question: q, period, before: talk.slice(-3).map((a) => ({ question: a.question, answer: a.answer })) } }).catch(() => OFFLINE);
     setAsking(''); if (r.ok) setTalk((t) => [...t, r.data]); else { setError(r.error); setQuestion(q); }
   }
   return <section className="analyst" aria-label="Pregúntale a la IA">
@@ -100,7 +100,7 @@ function KeyForm({ connected, ready, onSaved }: { connected: boolean; ready: boo
   const request = useServerFn(setAnalystKey); const [key, setKey] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   async function submit(value: string | null) {
     const parsed = analystKeyInput.safeParse({ key: value }); if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa la clave.'); return; }
-    setError(''); setBusy(true); const r = await request({ data: parsed.data }).catch(() => ({ ok: false as const, error: OFFLINE })); setBusy(false);
+    setError(''); setBusy(true); const r = await request({ data: parsed.data }).catch(() => OFFLINE); setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     setKey(''); toast.success(value ? 'Groq aceptó la clave' : 'Clave eliminada'); onSaved();
   }

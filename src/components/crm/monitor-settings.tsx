@@ -5,6 +5,7 @@ import { Plus, Save, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { OFFLINE } from '@/lib/commerce';
 import { getMonitorSettings, saveMonitorSettings } from '@/lib/admin.functions';
 import { useAuth } from '@/lib/crm/auth';
 import { cleanExcluded, monitorInput, type MonitorInput } from '@/lib/monitor';
@@ -26,7 +27,7 @@ function Form({ saved }: { saved: MonitorView }) {
   async function submit(e: FormEvent) {
     e.preventDefault(); const next = withNew(); if (next.error) { setError(next.error); return; }
     const parsed = monitorInput.safeParse({ ...form, excluded: next.items }); if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
-    setError(''); setBusy(true); const r = await request({ data: parsed.data }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+    setError(''); setBusy(true); const r = await request({ data: parsed.data }).catch(() => OFFLINE); setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     toast.success('Monitoreo guardado'); void client.invalidateQueries();
   }

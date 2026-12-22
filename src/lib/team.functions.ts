@@ -1,9 +1,8 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import type { Result } from './commerce';
 import { lineInput, memberInput, memberUpdate } from './team';
-
-type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 /** Los errores previstos llegan con su mensaje; los demás, sin detalles internos. */
 async function run<T>(work: (team: typeof import('./team.server'), admin: typeof import('@/integrations/supabase/client.server').supabaseAdmin) => Promise<T>): Promise<Result<T>> {

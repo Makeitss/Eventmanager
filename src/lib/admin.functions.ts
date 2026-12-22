@@ -1,23 +1,12 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import { answer, type Context, type Session } from './answer';
 import { chatsInput, consentInput, contactId, exportInput, linePauseInput, rangeInput, resetInput, reviewInput, settingsInput } from './admin';
 import { monitorInput } from './monitor';
-import type { Result } from './commerce';
 
-type Session = import('./commerce.server').Session;
-type Server = { admin: typeof import('./admin.server'); reports: typeof import('./reports.server'); monitor: typeof import('./monitor.server') };
-/** Los errores previstos llegan con su mensaje; los demás, sin detalles internos. */
-async function run<T>(context: { supabase: Session['mine']; userId: string }, work: (server: Server, session: Session) => Promise<T>): Promise<Result<T>> {
-  const { CommerceError } = await import('./commerce.server');
-  try {
-    const [{ supabaseAdmin }, admin, reports, monitor] = await Promise.all([import('@/integrations/supabase/client.server'), import('./admin.server'), import('./reports.server'), import('./monitor.server')]);
-    return { ok: true, data: await work({ admin, reports, monitor }, { admin: supabaseAdmin, mine: context.supabase, userId: context.userId }) };
-  } catch (error) {
-    if (error instanceof CommerceError) return { ok: false, error: error.message };
-    console.error(`[administración] ${error instanceof Error ? error.message : 'error'}`);
-    return { ok: false, error: 'No se pudo completar la acción. Intenta de nuevo.' };
-  }
-}
+const servers = async () => { const [admin, reports, monitor] = await Promise.all([import('./admin.server'), import('./reports.server'), import('./monitor.server')]); return { admin, reports, monitor }; };
+type Server = Awaited<ReturnType<typeof servers>>;
+const run = <T>(context: Context, work: (server: Server, session: Session) => Promise<T>) => answer('administración', context, servers, work);
 
 export const getDashboard = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .validator((d: unknown) => rangeInput.parse(d)).handler(({ context, data }) => run(context, (x, s) => x.reports.dashboard(s, data)));

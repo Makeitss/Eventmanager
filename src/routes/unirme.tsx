@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
-import { ArrowLeft, CheckCircle2, LoaderCircle, Lock, MessageSquare } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, LoaderCircle, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { accessRequest } from '@/lib/access-request';
 import { requestAccess } from '@/lib/access-request.functions';

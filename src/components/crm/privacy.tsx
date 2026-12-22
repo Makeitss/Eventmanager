@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
+import { OFFLINE } from '@/lib/commerce';
 import { CONSENT, consentInput } from '@/lib/admin';
 import { deleteContactData, getContactFile, saveConsent } from '@/lib/admin.functions';
 import { useAuth } from '@/lib/crm/auth';
@@ -36,7 +37,7 @@ export function PersonalData({ contactId, name, onErased }: { contactId: string;
     if (open === 'erase') onErased();
   }
   async function exportData() {
-    setBusy(true); const r = await file({ data: { contactId } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+    setBusy(true); const r = await file({ data: { contactId } }).catch(() => OFFLINE); setBusy(false);
     if (!r.ok) { toast.error(r.error); return; }
     download(r.data);
     if (r.data.partial) toast.warning('El chat es muy largo: el archivo no incluye todos los mensajes.'); else toast.success('Archivo descargado');

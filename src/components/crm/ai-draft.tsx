@@ -5,6 +5,7 @@ import { CircleAlert, CirclePause, Lightbulb, PenLine, RefreshCw, Send, ShieldCh
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
+import { OFFLINE } from '@/lib/commerce';
 import { discardAiDraft, holdAiDraft, sendAiDraft, setChatAi, stopAiCountdown, suggestReply } from '@/lib/ai.functions';
 import { MAX_TEXT } from '@/lib/send';
 import { useAuth } from '@/lib/crm/auth';
@@ -13,7 +14,6 @@ import { AskRespi } from './ask-respi';
 import { Respi } from './respi';
 
 interface Draft { id: string; body: string; silent: boolean; needsHuman: boolean; reason: string | null; next: string; missing: string[]; sendAt: number | null }
-const OFFLINE = { ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' };
 const HOLD_EVERY = 30_000;
 
 function useDraft(chatId: string) {

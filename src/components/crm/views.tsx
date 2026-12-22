@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Smartphone, QrCode, ShieldCheck, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { OFFLINE } from '@/lib/commerce';
 import { useOrgSettings } from '@/lib/crm/data';
 import { pauseLineAi } from '@/lib/admin.functions';
 import { changeLineSending } from '@/lib/send.functions';
@@ -52,7 +53,7 @@ function RemoveLineDialog({ line, onClose, onDone }: { line: { id: string; name:
   const remove = useServerFn(deleteWhatsappLine); const queryClient = useQueryClient(); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   async function confirm() {
     setBusy(true); setError('');
-    const r = await remove({ data: { lineId: line.id } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+    const r = await remove({ data: { lineId: line.id } }).catch(() => OFFLINE); setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     if (r.data.bridgeProblem) toast.warning(`Línea eliminada del CRM. ${r.data.bridgeProblem}`); else toast.success(`Línea ${line.name} eliminada, también en el servidor del puente`);
     void queryClient.invalidateQueries({ queryKey: ['crm-lines'] }); void queryClient.invalidateQueries({ queryKey: ['crm-conversations'] }); onDone();
@@ -73,7 +74,7 @@ function NewLineDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
     e.preventDefault(); setError('');
     const parsed = lineInput.safeParse({ ...form, advisorId: form.advisorId || null });
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
-    setBusy(true); const r = await create({ data: parsed.data }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+    setBusy(true); const r = await create({ data: parsed.data }).catch(() => OFFLINE); setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     if (r.data.bridgeProblem) toast.warning(`Línea creada en el CRM. ${r.data.bridgeProblem}`); else toast.success('Línea creada también en el servidor del puente, con los envíos apagados'); onSaved();
   }

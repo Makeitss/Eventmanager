@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { behaviour, figures, inventedFigures, inventedNumbers, redact, scrub, SENSITIVE, starter, unsupported } from '@/lib/ai';
+import { behaviour, figures, inventedNumbers, redact, scrub, SENSITIVE, starter, unsupported } from '@/lib/ai';
 
 describe('cifras de la IA', () => {
   it('reconoce la misma cifra escrita de varias formas', () => {
@@ -7,11 +7,6 @@ describe('cifras de la IA', () => {
     expect([...figures('con 10% o 5,5 por ciento')]).toEqual(['10%', '5.5%']);
   });
   it('no confunde capacidades ni modelos con precios', () => expect(figures('iPhone 16 Pro de 256 GB, Galaxy S25, 5G, 120 Hz').size).toBe(0));
-  it('detecta precios y descuentos sin respaldo', () => {
-    const source = ['iPhone 16 Pro: $4.800.000'];
-    expect(inventedFigures('Está en $4.800.000', source)).toEqual([]);
-    expect(inventedFigures('Te lo dejo en $4.500.000 con 5% menos', source)).toEqual(['5%', '4500000']);
-  });
 });
 describe('promesas de la IA', () => {
   it('detecta lo que el negocio no ha escrito', () => {

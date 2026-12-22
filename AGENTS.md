@@ -45,6 +45,7 @@ use the editor.
 - The must_change_password flag lives in app_metadata, so only the server can clear it; "Ver como" is a read-only filter and never changes the session.
 - Commercial writes (stages, assignment, contact card, tasks) go only through src/lib/commerce.server.ts: it reads with the user's client first (RLS), then writes with the service role; errors meant for users are CommerceError.
 - A chat is visible only with current access to its line (can_see_line), never by assignment alone; hand chats and tasks only to people with that access. The browser never updates contacts; supervisors cannot send. Why: removing line access must cut access at once.
+- Server functions share answer() in src/lib/answer.ts (session and error handling; team.functions.ts keeps its own because of TeamError), and screens share OFFLINE from src/lib/commerce.ts.
 - Every stage change is recorded in stage_history; recompute must never write a stage over one set by hand, even if it was set while computing.
 - contacts.custom_fields.name_locked means the team edited the name, so WhatsApp sync must not replace saved_name.
 - Calls are messages with type call_log (details in extra: outcome, duration, notes), saved only through saveCall; the CRM never carries or records audio. An unanswered call to the customer is not a reply, and an answered call from them is (attends in analysis/rules.ts).
@@ -104,6 +105,14 @@ use the editor.
 - An excluded number or user is internal: its chats get hidden_at = EXCLUDED_AT and its contact custom_fields.internal, nothing is deleted, and it comes back when removed. Every read of customers' chats must use CUSTOMERS_ONLY (or hidden_at null in the inbox).
 - AI review (src/lib/monitor.server.ts) answers yes/no questions and the code computes the stage. On request anyone who sees the chat can run it; by itself only if switched on, outside business hours, one chat per pulse, after the customers. It is valid until a new message arrives, and the evidence must be in the chat.
 - Results per ad (adReport) are only figures and count a later sale for its ad.
+
+## Ads (from Andromeda Optimizer)
+- /app/anuncios is admin only and reviews an ad before it goes to Meta. The scoring lives in src/lib/ads/ (tables.ts: vocabulary, weights and prompts; score.ts; checks.ts; copy.ts; explain.ts; portfolio.ts; results.ts) and matched the original Python in 1,500 invented ads (largest difference 0.1). src/test/fixtures/ads-scores.json keeps eight of them: change a weight only on purpose and regenerate those scores.
+- The video never leaves the browser: src/lib/ads/measure.ts measures light, shake, pace and fingerprints there and sends at most 12 JPEG frames and two minutes of audio. AVI is not supported.
+- Gemini (src/lib/gemini.server.ts) is another explicit exception to the AI gateway rule, with its own key stored encrypted as `gemini` in the general profile. Only this section uses it, always with store: false, and it receives only the ad and the form: never chats or customers.
+- analyze makes two calls: perceive.ts copies what is seen and heard; the second judges it, using only verified texts. Quotes that are not in the ad are dropped (dropUnbacked) and claims nobody gave are flagged (unverifiedClaims). If the second fails, the score is partial and says so. At most DAILY reviews in 24 hours.
+- The score is an estimate and the UI must say so. Never advise cash on delivery: ALVAGARA does not offer it.
+- ad_reviews is written only with the service role and is created from docs/PUESTA_EN_MARCHA.md; until it exists the section still analyzes and warns that nothing is saved.
 
 ## Reports, alerts and personal data
 - Dashboard and exports run in src/lib/reports.server.ts with the user's client (RLS) and read in pages of 1000; when a cap is hit they return partial: true and the UI must say so. Exports are admin only and fail if the audit_log row cannot be written.

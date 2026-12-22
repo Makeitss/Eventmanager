@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, CircleAlert, Copy, FileSpreadsheet, Package, Pe
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { OFFLINE } from '@/lib/commerce';
 import { CHUNK, cop, guessMapping, matchProducts, MAX_PRODUCTS, money, productInput, productKey, ROLES, tableToProducts, tidy, type Mapping, type Product, type ProductData, type Role } from '@/lib/inventory';
 import { getInventory, importProducts, mapTable, organizeText, removeProduct, saveProduct } from '@/lib/inventory.functions';
 import { useAuth } from '@/lib/crm/auth';
@@ -47,7 +48,7 @@ export function InventoryAdmin() {
   const refresh = () => client.invalidateQueries({ queryKey: [KEY] });
   const list = search.trim() ? matchProducts([search], items ?? [], 200) : items ?? [];
   async function run(request: Promise<{ ok: true } | { ok: false; error: string }>, done: string) {
-    const r = await request.catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' }));
+    const r = await request.catch(() => OFFLINE);
     if (r.ok) { toast.success(done); await refresh(); } else toast.error(r.error);
     return r.ok;
   }
@@ -133,7 +134,7 @@ function Importer({ current, onSaved }: { current: Product[]; onSaved: () => Pro
   }));
   async function confirm() {
     setBusy('Guardando…');
-    const r = await send({ data: { items, replace } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' }));
+    const r = await send({ data: { items, replace } }).catch(() => OFFLINE);
     if (r.ok) { toast.success(`${r.data.saved.toLocaleString('es-CO')} productos guardados`); reset(); setText(''); await onSaved(); } else setError(r.error);
     setBusy('');
   }

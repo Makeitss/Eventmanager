@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
 import { supabase } from '@/integrations/supabase/client';
+import { OFFLINE } from '@/lib/commerce';
 import { RESET_PHRASE, settingsInput, type SettingsInput } from '@/lib/admin';
 import { countCustomers, getRetention, purgeOldChats, resetCustomers, saveOrgSettings } from '@/lib/admin.functions';
 import { useAuth } from '@/lib/crm/auth';
@@ -37,7 +38,7 @@ function Rules({ org }: { org: OrgSettings }) {
   async function submit(e: FormEvent) {
     e.preventDefault(); const parsed = settingsInput.safeParse(form);
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
-    setError(''); setBusy(true); const r = await request({ data: parsed.data }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+    setError(''); setBusy(true); const r = await request({ data: parsed.data }).catch(() => OFFLINE); setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     toast.success('Configuración guardada'); void client.invalidateQueries({ queryKey: ['crm-org'] }); void client.invalidateQueries({ queryKey: ['crm-conversations'] });
   }
@@ -125,7 +126,7 @@ const ACTIONS: Record<string, string> = {
   export_created: 'Descargó un exporte', contact_exported: 'Descargó los datos de un cliente', contact_erased: 'Eliminó los datos de un cliente', retention_purge: 'Eliminó clientes sin actividad', consent_granted: 'Registró una autorización de datos', consent_revoked: 'Registró el retiro de una autorización',
   contact_updated: 'Editó la ficha de un cliente', chat_assigned: 'Asignó un chat', member_created: 'Creó una cuenta', member_updated: 'Cambió una cuenta', member_password_reset: 'Restableció una contraseña', inventory_imported: 'Cargó el inventario',
   ai_key_saved: 'Guardó una clave de IA', ai_key_removed: 'Quitó una clave de IA', ai_auto_send: 'Cambió el contador de respuesta', customers_reset: 'Borró los datos de todos los clientes',
-  ai_on: 'Encendió a Respi', ai_off: 'Apagó a Respi', ai_night_on: 'Encendió el modo noche', ai_night_off: 'Apagó el modo noche', monitor_saved: 'Cambió el monitoreo',
+  ai_on: 'Encendió a Respi', ai_off: 'Apagó a Respi', ai_night_on: 'Encendió el modo noche', ai_night_off: 'Apagó el modo noche', monitor_saved: 'Cambió el monitoreo', ad_review_removed: 'Eliminó el análisis de un anuncio',
 };
 const PAGE = 20;
 function Activity() {

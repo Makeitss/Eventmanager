@@ -1,6 +1,5 @@
 // IA copiloto. Solo servidor. La IA propone; una persona decide. Lo único que sale solo es un borrador cuyo contador venció (ai-autopilot.server.ts).
 // La clave se guarda cifrada y nunca vuelve al navegador ni a los registros.
-import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { inBusinessHours, TYPE_LABEL } from './analysis/rules';

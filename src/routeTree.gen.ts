@@ -25,6 +25,7 @@ import { Route as SeguimientoRouteImport } from './routes/seguimiento'
 import { Route as UnirmeRouteImport } from './routes/unirme'
 import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as AppAnalisisRouteImport } from './routes/app.analisis'
+import { Route as AppAnunciosRouteImport } from './routes/app.anuncios'
 import { Route as AppClientesRouteImport } from './routes/app.clientes'
 import { Route as AppConfiguracionRouteImport } from './routes/app.configuracion'
 import { Route as AppDashboardRouteImport } from './routes/app.dashboard'
@@ -116,6 +117,11 @@ const AppAnalisisRoute = AppAnalisisRouteImport.update({
   path: '/app/analisis',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAnunciosRoute = AppAnunciosRouteImport.update({
+  id: '/app/anuncios',
+  path: '/app/anuncios',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppClientesRoute = AppClientesRouteImport.update({
   id: '/app/clientes',
   path: '/app/clientes',
@@ -183,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/seguimiento': typeof SeguimientoRoute
   '/unirme': typeof UnirmeRoute
   '/app/analisis': typeof AppAnalisisRoute
+  '/app/anuncios': typeof AppAnunciosRoute
   '/app/clientes': typeof AppClientesRoute
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
@@ -211,6 +218,7 @@ export interface FileRoutesByTo {
   '/seguimiento': typeof SeguimientoRoute
   '/unirme': typeof UnirmeRoute
   '/app/analisis': typeof AppAnalisisRoute
+  '/app/anuncios': typeof AppAnunciosRoute
   '/app/clientes': typeof AppClientesRoute
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
@@ -240,6 +248,7 @@ export interface FileRoutesById {
   '/seguimiento': typeof SeguimientoRoute
   '/unirme': typeof UnirmeRoute
   '/app/analisis': typeof AppAnalisisRoute
+  '/app/anuncios': typeof AppAnunciosRoute
   '/app/clientes': typeof AppClientesRoute
   '/app/configuracion': typeof AppConfiguracionRoute
   '/app/dashboard': typeof AppDashboardRoute
@@ -270,6 +279,7 @@ export interface FileRouteTypes {
     | '/seguimiento'
     | '/unirme'
     | '/app/analisis'
+    | '/app/anuncios'
     | '/app/clientes'
     | '/app/configuracion'
     | '/app/dashboard'
@@ -298,6 +308,7 @@ export interface FileRouteTypes {
     | '/seguimiento'
     | '/unirme'
     | '/app/analisis'
+    | '/app/anuncios'
     | '/app/clientes'
     | '/app/configuracion'
     | '/app/dashboard'
@@ -326,6 +337,7 @@ export interface FileRouteTypes {
     | '/seguimiento'
     | '/unirme'
     | '/app/analisis'
+    | '/app/anuncios'
     | '/app/clientes'
     | '/app/configuracion'
     | '/app/dashboard'
@@ -355,6 +367,7 @@ export interface RootRouteChildren {
   SeguimientoRoute: typeof SeguimientoRoute
   UnirmeRoute: typeof UnirmeRoute
   AppAnalisisRoute: typeof AppAnalisisRoute
+  AppAnunciosRoute: typeof AppAnunciosRoute
   AppClientesRoute: typeof AppClientesRoute
   AppConfiguracionRoute: typeof AppConfiguracionRoute
   AppDashboardRoute: typeof AppDashboardRoute
@@ -482,6 +495,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAnalisisRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/app/anuncios': {
+      id: '/app/anuncios'
+      path: '/app/anuncios'
+      fullPath: '/app/anuncios'
+      preLoaderRoute: typeof AppAnunciosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/app/clientes': {
       id: '/app/clientes'
       path: '/app/clientes'
@@ -571,6 +591,7 @@ const rootRouteChildren: RootRouteChildren = {
   SeguimientoRoute: SeguimientoRoute,
   UnirmeRoute: UnirmeRoute,
   AppAnalisisRoute: AppAnalisisRoute,
+  AppAnunciosRoute: AppAnunciosRoute,
   AppClientesRoute: AppClientesRoute,
   AppConfiguracionRoute: AppConfiguracionRoute,
   AppDashboardRoute: AppDashboardRoute,

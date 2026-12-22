@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Download, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { MAX_DAYS, rangeInput, type RangeInput } from '@/lib/admin';
+import { rangeInput, type RangeInput } from '@/lib/admin';
 import { getDashboard } from '@/lib/admin.functions';
 import { fmtSecs } from '@/lib/analysis/rules';
 import { lineTrouble } from '@/lib/crm/alerts';

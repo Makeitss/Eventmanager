@@ -3,6 +3,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { LoaderCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
+import { OFFLINE } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
 import { replaceMyTemporaryPassword } from '@/lib/team.functions';
 import { BrandLogo } from './respi';
@@ -21,7 +22,7 @@ export function FirstPassword() {
     if (password !== confirmation) { setError('Las contraseñas no coinciden.'); return; }
     setBusy(true);
     setError('');
-    const r = await replace({ data: { password } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' }));
+    const r = await replace({ data: { password } }).catch(() => OFFLINE);
     if (!r.ok) { setBusy(false); setError(r.error); return; }
     // Cambiar la contraseña cierra las sesiones anteriores: se entra de nuevo con la nueva.
     const login = await supabase.auth.signInWithPassword({ email: user?.email ?? '', password });

@@ -1,22 +1,9 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import { answer, type Context, type Session } from './answer';
 import { adviceInput, aloneInput, autoInput, nightInput, nightKeyInput, powerInput, lineKeyInput, chatAiInput, discardInput, draftIdInput, exampleInput, itemInput, keyInput, knowledgeInput, profileInput, sendDraftInput, suggestInput, testInput } from './ai';
-import type { Result } from './commerce';
 
-type Server = typeof import('./ai.server');
-type Session = import('./ai.server').Session;
-
-async function run<T>(context: { supabase: Session['mine']; userId: string }, work: (ai: Server, session: Session) => Promise<T>): Promise<Result<T>> {
-  const ai = await import('./ai.server');
-  try {
-    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-    return { ok: true, data: await work(ai, { admin: supabaseAdmin, mine: context.supabase, userId: context.userId }) };
-  } catch (error) {
-    if (error instanceof ai.AiError) return { ok: false, error: error.message };
-    console.error(`[ia] ${error instanceof Error ? error.message : 'error'}`);
-    return { ok: false, error: 'No se pudo completar la acción. Intenta de nuevo.' };
-  }
-}
+const run = <T>(context: Context, work: (server: typeof import('./ai.server'), session: Session) => Promise<T>) => answer('ia', context, () => import('./ai.server'), work);
 
 export const getTraining = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth])
   .handler(({ context }) => run(context, (ai, s) => ai.loadTraining(s)));

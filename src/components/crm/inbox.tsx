@@ -9,7 +9,7 @@ import { messagesKey, PAGE, useConversations, useLines, useMessages, useOrgSetti
 import { sendWhatsapp } from '@/lib/send.functions';
 import { reviewChat } from '@/lib/admin.functions';
 import { MAX_TEXT } from '@/lib/send';
-import { mayChangeStage } from '@/lib/commerce';
+import { mayChangeStage, OFFLINE } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
 import { useDrafts } from '@/lib/crm/drafts';
 import { initials, interestLabel, pricesLabel, NO_DATA, type ChatMessage, type Conversation } from '@/lib/crm/models';
@@ -22,10 +22,10 @@ import { InventoryStrip } from './inventory';
 import { Respi } from './respi';
 import { QuickRepliesMenu } from './quick-replies-menu';
 
-/** Adjuntos y notas de voz siguen ocultos hasta que funcionen de punta a punta. */
-const MEDIA_READY = false;
 import { quickBody } from '@/lib/quick-replies';
 import { toast } from 'sonner';
+/** Adjuntos y notas de voz siguen ocultos hasta que funcionen de punta a punta. */
+const MEDIA_READY = false;
 export function StageBadge({ stage }: { stage: string }) { return <span className={`stage-badge ${stage === 'Cotizado' ? 'stage-quote' : stage === 'En financiación' ? 'stage-finance' : stage === 'Visita agendada' ? 'stage-visit' : stage === 'Venta cerrada' ? 'stage-won' : ''}`}>{stage}</span>; }
 export function Inbox() {
  const { user, role, viewAs } = useAuth(); const isAdvisor = !!viewAs || (!!user && role !== 'admin' && role !== 'supervisor');
@@ -149,7 +149,7 @@ function ClientAnalysis({ c, onStage }: { c: Conversation; onStage: ((chat: Conv
 function AiReview({ c }: { c: Conversation }) {
  const { user } = useAuth(); const request = useServerFn(reviewChat); const client = useQueryClient(); const [busy, setBusy] = useState(false);
  async function run() {
-  setBusy(true); const r = await request({ data: { conversationId: c.id } }).catch(() => ({ ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' })); setBusy(false);
+  setBusy(true); const r = await request({ data: { conversationId: c.id } }).catch(() => OFFLINE); setBusy(false);
   if (!r.ok) { toast.error(r.error); return; }
   toast.success('Chat revisado'); void client.invalidateQueries({ queryKey: ['crm-conversations'] });
  }

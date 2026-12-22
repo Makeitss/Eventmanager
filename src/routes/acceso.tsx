@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { MessageSquare, ArrowRight, ShieldCheck, LoaderCircle, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, ShieldCheck, LoaderCircle, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { BrandLogo, ThemeToggle } from '@/components/crm/respi';

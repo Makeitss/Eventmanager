@@ -61,7 +61,6 @@ export const aloneLine = z.object({ lineId: id, handoffTo: id });
 /** Quién recibe los traspasos que la guía no manda al asesor de la línea. null: los recibe el asesor de la línea. */
 export const aloneRoles = z.object({ supervisor: id.nullable(), tecnico: id.nullable(), comercial: id.nullable() });
 export const NO_ROLES = { supervisor: null, tecnico: null, comercial: null };
-export type AloneLine = z.infer<typeof aloneLine>;
 export const aloneInput = z.object({
   enabled: z.boolean(), advisorId: id.nullable(), handoffTo: id.nullable(), lines: z.array(aloneLine).max(30).default([]), roles: aloneRoles.default(NO_ROLES),
   minSeconds: z.number().int().min(15, 'La demora mínima es de 15 segundos').max(600), maxSeconds: z.number().int().min(15).max(900, 'La demora máxima es de 15 minutos'),
@@ -80,8 +79,6 @@ export const powerInput = z.object({ on: z.boolean() });
 export const nightKeyInput = z.object({ key: z.string().trim().min(20, 'La clave está incompleta').max(300).refine((k) => /^(?:gsk_|nvapi-)/.test(k), 'La clave debe ser de Groq (empieza por gsk_) o de NVIDIA (empieza por nvapi-)').nullable() });
 /** Clave de Groq propia de una línea de Respi, para repartir las consultas. null la quita. */
 export const lineKeyInput = z.object({ lineId: id, key: z.string().trim().min(20, 'La clave está incompleta').max(300).nullable() });
-/** El cliente pide a una persona o pregunta si habla con una máquina: no se le responde como si nada. */
-export const HUMAN_ASK = /\b(?:(?:eres|es|sos|habl(?:o|ando) con|me responde|me contesta) (?:un |una |el |la )?(?:bot|robot|chatbot|m[aá]quina|ia\b|inteligencia artificial|contestadora|programa)|chatbot|respuesta autom[aá]tica|persona real|eres (?:real|humano|humana|una persona)|hablar con (?:alguien|una persona|un humano|un asesor|un vendedor|el due[ñn]o|el encargado)|me atiende (?:una persona|alguien|un humano))/i;
 export const discardInput = z.object({ draftId: id, reason: text(300).default('') });
 
 export type KnowledgeInput = z.infer<typeof knowledgeInput>;
@@ -147,11 +144,6 @@ export function inventedNumbers(reply: string, sources: string[]): string[] {
 }
 /** Temas que siempre revisa una persona antes de responder. */
 export const SENSITIVE = /reclam|garant[ií]a|devoluci|devuelv|reembols|demand|estaf|denunci|robad|da[ñn]ad|defect|no (?:me )?(?:prende|funciona|sirve|carga)|se da[ñn][oó]|comprobante|consign|transferenc|ya pagu|abon[eé]|soporte de pago|cancelar (?:el|mi) pedido|abogad|superintendencia/i;
-/** Cifras de la respuesta que no aparecen en ninguna fuente del negocio. */
-export function inventedFigures(reply: string, sources: string[]): string[] {
-  const known = figures(sources.join('\n'));
-  return [...figures(reply)].filter((f) => !known.has(f));
-}
 // ---------- Promesas ----------
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const TOPICS: [string, RegExp][] = [

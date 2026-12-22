@@ -1,23 +1,10 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import { answer, type Context, type Session } from './answer';
 import { callInput } from './calls';
-import { assignInput, contactInput, stageInput, taskId, taskInput, taskResult, type Result } from './commerce';
+import { assignInput, contactInput, stageInput, taskId, taskInput, taskResult } from './commerce';
 
-type Server = typeof import('./commerce.server');
-type Session = import('./commerce.server').Session;
-
-/** Los errores previstos llegan con su mensaje; los demás, sin detalles internos. */
-async function run<T>(context: { supabase: Session['mine']; userId: string }, work: (server: Server, session: Session) => Promise<T>): Promise<Result<T>> {
-  const server = await import('./commerce.server');
-  try {
-    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-    return { ok: true, data: await work(server, { admin: supabaseAdmin, mine: context.supabase, userId: context.userId }) };
-  } catch (error) {
-    if (error instanceof server.CommerceError) return { ok: false, error: error.message };
-    console.error(`[comercial] ${error instanceof Error ? error.message : 'error'}`);
-    return { ok: false, error: 'No se pudo completar la acción. Intenta de nuevo.' };
-  }
-}
+const run = <T>(context: Context, work: (server: typeof import('./commerce.server'), session: Session) => Promise<T>) => answer('comercial', context, () => import('./commerce.server'), work);
 
 export const getPeople = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth])
   .handler(({ context }) => run(context, (server, s) => server.listPeople(s)));

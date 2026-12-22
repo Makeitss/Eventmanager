@@ -6,11 +6,11 @@ import { Copy, Eye, KeyRound, Pencil, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { OFFLINE } from '@/lib/commerce';
 import { useAuth } from '@/lib/crm/auth';
 import { memberInput, memberUpdate, ROLES, type TeamData, type TeamMember } from '@/lib/team';
 import { createTeamMember, getTeam, resetTeamPassword, updateTeamMember } from '@/lib/team.functions';
 
-const FAILED = { ok: false as const, error: 'No hay conexión con el servidor. Intenta de nuevo.' };
 
 export function Team() {
   const { user, role, setViewAs } = useAuth();
@@ -38,7 +38,7 @@ export function Team() {
   async function confirmReset() {
     if (!resetting) return;
     setBusy(true);
-    const r = await resetPassword({ data: { userId: resetting.id } }).catch(() => FAILED);
+    const r = await resetPassword({ data: { userId: resetting.id } }).catch(() => OFFLINE);
     setBusy(false);
     if (!r.ok) { toast.error(r.error); return; }
     setCredentials({ username: resetting.username, password: r.data });
@@ -131,7 +131,7 @@ function MemberDialog({ member, lines, onClose, onSaved }: { member: TeamMember 
     const parsed = member ? memberUpdate.safeParse({ ...form, userId: member.id }) : memberInput.safeParse(form);
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Revisa los datos.'); return; }
     setBusy(true);
-    const r = await ('userId' in parsed.data ? update({ data: parsed.data }) : create({ data: parsed.data })).catch(() => FAILED);
+    const r = await ('userId' in parsed.data ? update({ data: parsed.data }) : create({ data: parsed.data })).catch(() => OFFLINE);
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     toast.success(member ? 'Cuenta actualizada' : 'Cuenta creada');

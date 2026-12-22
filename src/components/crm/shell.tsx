@@ -1,6 +1,6 @@
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { MessageSquare, LayoutDashboard, Columns3, ListTodo, TrendingUp, Users, Smartphone, Sparkles, Settings, ChevronDown, Search, PanelLeftClose, PanelLeftOpen, LogOut, ArrowUpRight, Radio, UserCog, Eye, ChartNoAxesCombined } from 'lucide-react';
+import { MessageSquare, LayoutDashboard, Columns3, ListTodo, TrendingUp, Users, Smartphone, Sparkles, Settings, ChevronDown, Search, PanelLeftClose, PanelLeftOpen, LogOut, ArrowUpRight, Radio, UserCog, Eye, ChartNoAxesCombined, Megaphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/crm/auth';
 import { initials } from '@/lib/crm/models';
@@ -9,8 +9,8 @@ import { BrandLogo, Respi, ThemeToggle } from './respi';
 import { FirstPassword } from './first-password';
 import { Help, Notifications } from './topbar-menus';
 /** Secciones que ni siquiera el supervisor abre. */
-const ADMIN_ONLY = ['/app/equipo', '/app/analisis'];
-const nav = [{ to: '/app', label: 'Bandeja', icon: MessageSquare }, { to: '/app/pipeline', label: 'Pipeline', icon: Columns3 }, { to: '/app/dashboard', label: 'Dashboard', icon: LayoutDashboard }, { to: '/app/seguimiento', label: 'Seguimiento', icon: ListTodo }, { to: '/app/oportunidades', label: 'Oportunidades', icon: TrendingUp }, { to: '/app/clientes', label: 'Clientes', icon: Users }, { to: '/app/analisis', label: 'Análisis', icon: ChartNoAxesCombined }, { to: '/app/lineas', label: 'Líneas de WhatsApp', icon: Smartphone }, { to: '/app/equipo', label: 'Equipo', icon: UserCog }, { to: '/app/entrenamiento', label: 'Entrenamiento IA', icon: Sparkles }, { to: '/app/configuracion', label: 'Configuración', icon: Settings }] as const;
+const ADMIN_ONLY = ['/app/equipo', '/app/analisis', '/app/anuncios'];
+const nav = [{ to: '/app', label: 'Bandeja', icon: MessageSquare }, { to: '/app/pipeline', label: 'Pipeline', icon: Columns3 }, { to: '/app/dashboard', label: 'Dashboard', icon: LayoutDashboard }, { to: '/app/seguimiento', label: 'Seguimiento', icon: ListTodo }, { to: '/app/oportunidades', label: 'Oportunidades', icon: TrendingUp }, { to: '/app/clientes', label: 'Clientes', icon: Users }, { to: '/app/analisis', label: 'Análisis', icon: ChartNoAxesCombined }, { to: '/app/anuncios', label: 'Anuncios', icon: Megaphone }, { to: '/app/lineas', label: 'Líneas de WhatsApp', icon: Smartphone }, { to: '/app/equipo', label: 'Equipo', icon: UserCog }, { to: '/app/entrenamiento', label: 'Entrenamiento IA', icon: Sparkles }, { to: '/app/configuracion', label: 'Configuración', icon: Settings }] as const;
 export function CrmShell({ children }: { children: ReactNode }) {
  const path = useRouterState({ select: s => s.location.pathname }); const [collapsed, setCollapsed] = useState(true); const { user, signOut, error, ready, role, profileReady, viewAs, setViewAs } = useAuth(); const advisor = !!viewAs || (!!user && role !== 'admin' && role !== 'supervisor');
  const account = user ? (user.user_metadata['full_name'] || user.user_metadata['username'] || user.email || 'Mi cuenta') as string : 'Administrador'; const accountInitials = initials(account);
