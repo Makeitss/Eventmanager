@@ -97,7 +97,7 @@ describe('entiende qué pidió', () => {
     const t = [c('Necesito Un Equipo celular Rápido'), r('Te recomiendo el Xiaomi Note 17 5G.'), c('Quiero ver más opciones esa marca no me gusta ?'), r('¿Te interesan los Apple iPhone 13?'), c('No me gusta Apple'), r('¿Samsung?'), c('Si déjame ver opciones de Samsung'), r('Mira.'), c('Y algo mejor ?'), r('¿Cuál?'), c('En la línea S'), r('¿Presupuesto?'), c('Tengo 4 millones de presupuesto?')];
     const w = wishOf(t, stock);
     expect(w.refused.sort()).toEqual(['Apple', 'Xiaomi']); expect(w.brands).toEqual(['Samsung']); expect(w.budget).toBe(4000000);
-    expect(names(w.picks)).toEqual(['Samsung S25 Ultra 12/512GB', 'Samsung S25 FE 8/128GB']); expect(say(t)).toMatch(/^Con tu presupuesto te recomiendo el Samsung S25 Ultra/);
+    expect(names(w.picks)).toEqual(['Samsung S25 Ultra 12/512GB', 'Samsung S25 FE 8/128GB']); expect(say(t)).toMatch(/^Con tu presupuesto te recomiendo estas opciones:\n\n• Samsung S25 Ultra/);
   });
   it('un celular Samsung nunca es un reloj ni unos audífonos', () => {
     const w = wishOf([c('Estoy buscando un Samsung'), r('¿Qué modelo?'), c('Quiero es un celular'), c('Cuál me recomiendas?')], stock);

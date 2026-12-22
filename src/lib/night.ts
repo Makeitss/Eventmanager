@@ -6,6 +6,7 @@ import { ASKS_ADVICE, compose, faq, ignores, LEAKS, LOST, ONLY_HELLO, PRICE_ASK,
 import { signalOf, UNSURE } from './handoff';
 import { foreignIn, foreignReply, unsure } from './foreign';
 import { DENIES, withoutBattery, type Product } from './inventory';
+import { joined, withoutMeasures } from './specs';
 
 /** Respuestas por cliente en cada cierre. Después calla hasta que abra la tienda. */
 export const MAX_NIGHT = 15;
@@ -122,7 +123,7 @@ export function nightCompose(w: Wish, n: Night, business: string, sent: string[]
   const info = faq(n.fresh, business); if (info) return opening(n) + info;
   for (const other of [false, true]) {
     const raw = compose(w, { name: '', greet: null, fresh: n.fresh, business, shown: lastOut, advice: ASKS_ADVICE.test(n.fresh), other });
-    const s = raw.replace(/ por \$\d{1,3}(?:\.\d{3})*/g, '').replace(/ está en \$\d{1,3}(?:\.\d{3})*/g, ' te puede servir').replace(/te l(os?) confirmo aparte/g, `te l$1 confirma el equipo ${n.when}`)
+    const s = raw.replace(/ - \$\d{1,3}(?:\.\d{3})*/g, '').replace(/ por \$\d{1,3}(?:\.\d{3})*/g, '').replace(/ está en \$\d{1,3}(?:\.\d{3})*/g, ' te puede servir').replace(/te l(os?) confirmo aparte/g, `te l$1 confirma el equipo ${n.when}`)
       .replace(/¿Quieres que te confirme el precio del [^?]*?, o te asesoro/g, '¿Te asesoro').replace(/¿Quieres que te confirme precio y disponibilidad\?/g, `El precio y la disponibilidad te los confirma el equipo ${n.when}.`)
       .replace(/¿Quieres que lo dejemos listo\?/g, '¿Lo dejo anotado para cuando abramos?').replace(/¿Te gustaría llevar ese o quieres que veamos otra opción\?/g, '¿Es el que quieres o miramos otra opción?');
     if (s && !/\$/.test(s) && !repeats(opening(n) + s, sent)) return tidy(opening(n) + s);
@@ -137,11 +138,11 @@ export interface Support { facts: string; talk: string; inventory: Product[]; wi
 export function nightProblem(reply: string, n: Night, s?: Support): string | null {
   const t = plain(reply), sources = [s?.facts ?? '', s?.talk ?? '', n.fresh, n.when, n.hours ?? ''];
   if (reply.length < 20 || reply.length > 700) return 'largo';
-  if (figures(withoutBattery(reply)).size || /\$|\[\s*(?:p\s*\d|valor)/i.test(reply)) return 'cifras';
+  if (figures(withoutBattery(withoutMeasures(reply))).size || /\$|\[\s*(?:p\s*\d|valor)/i.test(reply)) return 'cifras';
   if (/\b(?:cuesta|cuestan|vale|valen|descuento|promocion|gratis|te l[oa] (?:separo|aparto|reservo|envio))\b/.test(t)) return 'habla de precios o cierra la venta';
   if (DENIES.test(reply) || unsupported(reply, sources).length) return 'promete o niega';
   if (LEAKS.test(reply) || CLAIMS_PERSON.test(t) || /https?:|www\./.test(t)) return 'texto que no debe salir';
-  if (inventedNumbers(reply, sources).length) return 'números inventados';
+  if (inventedNumbers(joined(reply), sources).length) return 'números inventados';
   if (!s) return null;
   if (/fuera de(?:l)? horario|te comunicas con/.test(t)) return 'repite el aviso que ya agrega el sistema';
   if (unknownModels(reply, s.inventory, `${s.talk}\n${n.fresh}`).length) return 'nombra un equipo que no está';

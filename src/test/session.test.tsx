@@ -50,7 +50,7 @@ vi.mock("@/integrations/supabase/client", () => {
       rpc: mock.rpc,
       auth: {
         getUser: async () => ({
-          data: { user: { id: mock.userId, user_metadata: {} } },
+          data: { user: mock.userId ? { id: mock.userId, user_metadata: {} } : null },
           error: null,
         }),
         onAuthStateChange: (listener: Listener) => {
@@ -117,6 +117,36 @@ describe("Sesión", () => {
     mock.userId = "user-2";
     await emit("SIGNED_IN", "user-2");
     expect(await screen.findByLabelText("Texto de user-2")).toHaveValue("");
+    expect(mock.rpc).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Al entrar", () => {
+  it("nunca cree que falta iniciar sesión mientras llega el usuario", async () => {
+    const seen: string[] = [];
+    function State() {
+      const { user, ready, profileReady } = useAuth();
+      seen.push(!ready ? "carga" : !user ? "sin sesión" : profileReady ? "dentro" : "carga");
+      return null;
+    }
+    mock.userId = "";
+    render(<AuthProvider><State /></AuthProvider>);
+    await wait(30);
+    expect(seen.at(-1)).toBe("sin sesión");
+    seen.length = 0;
+    mock.userId = "user-1";
+    await emit("SIGNED_IN", "user-1");
+    expect(seen).not.toContain("sin sesión");
+    expect(seen.at(-1)).toBe("dentro");
+  });
+
+  it("los avisos repetidos no reinician la carga, y uno de otro usuario sí", async () => {
+    render(<AuthProvider><p /></AuthProvider>);
+    await act(async () => { for (let i = 0; i < 3; i++) { mock.listeners.at(-1)?.("SIGNED_IN", { user: { id: "user-1" } }); await Promise.resolve(); } });
+    await wait(30);
+    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    mock.userId = "user-2";
+    await emit("SIGNED_IN", "user-2");
     expect(mock.rpc).toHaveBeenCalledTimes(2);
   });
 });

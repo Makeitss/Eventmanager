@@ -110,8 +110,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="es-CO">
+    <html lang="es-CO" suppressHydrationWarning>
       <head>
+        {/* Antes de pintar: sin esto, el modo oscuro abre con un destello blanco. */}
+        <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('respondo-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}" }} />
         <HeadContent />
       </head>
       <body>

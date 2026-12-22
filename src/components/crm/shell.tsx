@@ -5,21 +5,24 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/crm/auth';
 import { initials } from '@/lib/crm/models';
 import { useLines, useLiveUpdates } from '@/lib/crm/data';
-import { BrandLogo, Respi, ThemeToggle } from './respi';
+import { BrandLogo, Respi, Splash, ThemeToggle } from './respi';
 import { FirstPassword } from './first-password';
 import { Help, Notifications } from './topbar-menus';
 /** Secciones que ni siquiera el supervisor abre. */
 const ADMIN_ONLY = ['/app/equipo', '/app/analisis', '/app/anuncios'];
 const nav = [{ to: '/app', label: 'Bandeja', icon: MessageSquare }, { to: '/app/pipeline', label: 'Pipeline', icon: Columns3 }, { to: '/app/dashboard', label: 'Dashboard', icon: LayoutDashboard }, { to: '/app/seguimiento', label: 'Seguimiento', icon: ListTodo }, { to: '/app/oportunidades', label: 'Oportunidades', icon: TrendingUp }, { to: '/app/clientes', label: 'Clientes', icon: Users }, { to: '/app/analisis', label: 'Análisis', icon: ChartNoAxesCombined }, { to: '/app/anuncios', label: 'Anuncios', icon: Megaphone }, { to: '/app/lineas', label: 'Líneas de WhatsApp', icon: Smartphone }, { to: '/app/equipo', label: 'Equipo', icon: UserCog }, { to: '/app/entrenamiento', label: 'Entrenamiento IA', icon: Sparkles }, { to: '/app/configuracion', label: 'Configuración', icon: Settings }] as const;
 export function CrmShell({ children }: { children: ReactNode }) {
- const path = useRouterState({ select: s => s.location.pathname }); const [collapsed, setCollapsed] = useState(true); const { user, signOut, error, ready, role, profileReady, viewAs, setViewAs } = useAuth(); const advisor = !!viewAs || (!!user && role !== 'admin' && role !== 'supervisor');
+ const path = useRouterState({ select: s => s.location.pathname }); const [collapsed, setCollapsed] = useState(true); const { user, signOut, error, ready, role, profileReady, leaving, viewAs, setViewAs } = useAuth(); const advisor = !!viewAs || (!!user && role !== 'admin' && role !== 'supervisor');
  const account = user ? (user.user_metadata['full_name'] || user.user_metadata['username'] || user.email || 'Mi cuenta') as string : 'Administrador'; const accountInitials = initials(account);
  useLiveUpdates(); const lines = useLines(); const online = lines.filter(l => l.status === 'online').length;
  useEffect(() => { if (window.matchMedia('(max-width: 760px)').matches) setCollapsed(false); }, []);
  if (!path.startsWith('/app')) return <>{children}</>;
- if (ready && !user) return <AppGate/>;
+ if (leaving) return <Splash text="Cerrando sesión"/>;
+ if (!ready) return <Splash text="Abriendo tu CRM"/>;
+ if (!user) return <AppGate/>;
  // Los permisos los aplica el servidor; esto solo evita mostrar secciones que no le sirven a cada rol.
  if (user?.app_metadata['must_change_password'] === true) return <FirstPassword/>;
+ if (!profileReady && !error) return <Splash text="Abriendo tu CRM"/>;
  const admin = role === 'admin';
  const items = advisor ? nav.filter(n => n.to === '/app') : nav;
  const blocked = profileReady && ((advisor && path !== '/app' && path !== '/app/') || (!admin && ADMIN_ONLY.includes(path.replace(/\/$/, ''))));
@@ -32,7 +35,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
    </div><div className="sidebar-bottom"><div className="connection-summary"><Radio size={16}/><span>{online} de {lines.length} líneas en línea</span>{online > 0 && <span className="status-dot"/>}</div><div className="profile-row"><span className="person-avatar">{accountInitials}</span><div><strong>{account}{user && <em className="role-tag">{role === 'admin' ? 'Administrador' : role === 'supervisor' ? 'Supervisor' : 'Asesor'}</em>}</strong><small>{user ? (user.user_metadata['username'] as string | undefined ?? user.email) : ''}</small></div><Button variant="ghost" size="icon" title={user ? 'Cerrar sesión' : 'Iniciar sesión'} onClick={() => { if(user) void signOut(); }}><LogOut size={16}/></Button></div></div>
   </aside>
   <div className="crm-main"><header className="topbar"><div className="flex items-center gap-3"><Button variant="ghost" size="icon" className="collapse-control" title="Alternar menú" onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen/> : <PanelLeftClose/>}</Button><Link to="/app" className="topbar-brand" aria-label="respondo, bandeja"><BrandLogo/></Link><span className="breadcrumb-slash">/</span><strong>{current?.label ?? 'CRM'}</strong></div><div className="topbar-actions"><ThemeToggle/><span className="business-clock"><span className="status-dot"/>Horario Colombia</span><Button variant="ghost" size="icon" title="Buscar conversaciones" onClick={() => { document.querySelector<HTMLInputElement>('#conversation-search')?.focus(); }}><Search/></Button><Notifications/><Help advisor={advisor} admin={admin && !viewAs}/><span className="top-avatar" title={account}>{accountInitials}</span></div></header>
-   {viewAs && <div className="demo-ribbon"><span><Eye size={13}/>Viendo la Bandeja como {viewAs.name} · Solo lectura</span><Link to="/app/equipo" onClick={() => setViewAs(null)}>Volver a mi vista<ArrowUpRight size={13}/></Link></div>}{error && <div className="access-warning">{error}</div>}{(!ready || (user && !profileReady)) && !error ? <div className="empty-state"><Respi mood="loading"/>respondo</div> : blocked ? <NoAccess/> : children}
+   {viewAs && <div className="demo-ribbon"><span><Eye size={13}/>Viendo la Bandeja como {viewAs.name} · Solo lectura</span><Link to="/app/equipo" onClick={() => setViewAs(null)}>Volver a mi vista<ArrowUpRight size={13}/></Link></div>}{error && <div className="access-warning">{error}</div>}{blocked ? <NoAccess/> : children}
   </div>
  </div>;
 }

@@ -199,7 +199,7 @@ export const advicePlay = (text: string): Play | null => {
   return list.find((p) => p.id !== 'recomienda') ?? list[0] ?? null; // «¿Cuál me recomiendas para fotos?» es sobre fotos.
 };
 /** Pregunta cómo es o para qué sirve, no cuánto cuesta. */
-export const asksInfo = (text: string) => { const p = advicePlay(text); return !!p && ['uso', 'datos técnicos', 'comparar'].includes(p.area) || /\b(?:que tal|como es|como sale|sirve para|es bueno|es buena|caracteristicas|especificaciones|vale la pena|que trae|que diferencia)\b/.test(plain(text)); };
+export const asksInfo = (text: string) => { const p = advicePlay(text); return !!p && ['uso', 'datos técnicos', 'comparar'].includes(p.area) || /\b(?:que tal|como es|como sale|sirve para|es bueno|es buena|caracteristicas|esp[a-z]{0,3}f[a-z]*c[a-z]*iones|ficha tecnica|vale la pena|que trae|que diferencia)\b/.test(plain(text)); };
 /** Lo que recibe la IA: solo lo que aplica a este mensaje. */
 export function guideText(text: string, business: string, limit = 3): string {
   const list = guide(text, limit);

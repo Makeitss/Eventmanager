@@ -10,7 +10,7 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return <span className="brand-logo-pair"><img className="respondo-logo logo-light" src={logo.url} alt="respondo" width={180} height={44}/><img className="respondo-logo logo-dark" src={darkLogo.url} alt="respondo" width={180} height={44}/></span>;
 }
 
-export type RespiMood = 'idle' | 'thinking' | 'happy' | 'alert' | 'sleeping' | 'loading';
+export type RespiMood = 'idle' | 'thinking' | 'happy' | 'alert' | 'sleeping' | 'loading' | 'splash';
 export function Respi({ mood = 'idle', className = '', followPointer = false }: { mood?: RespiMood; className?: string; followPointer?: boolean }) {
   const ref = useRef<SVGSVGElement>(null);
   const [eyes, setEyes] = useState({ x: 0, y: 0 });
@@ -37,6 +37,11 @@ export function Respi({ mood = 'idle', className = '', followPointer = false }: 
     {mood === 'sleeping' && <text className="respi-zzz" x="235" y="60">z z z</text>}
     {mood === 'happy' && <g className="respi-confetti"><path d="m45 35 8 8m204 270 8 8m61 268 8-8m264 80 8-8m140 15 0 9"/></g>}
   </svg>;
+}
+
+/** Tapa toda la pantalla mientras se abre o se cierra la sesión: nada del CRM se asoma antes de tiempo. Dura lo que dure la carga, sin esperas añadidas. */
+export function Splash({ text }: { text: string }) {
+  return <main className="splash" role="status"><div className="splash-stage" aria-hidden="true"><i className="splash-ring"/><i className="splash-ring"/><i className="splash-bubble"/><i className="splash-bubble"/><i className="splash-bubble"/><Respi mood="splash"/><i className="splash-shadow"/></div><strong>{text}<span className="splash-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></strong></main>;
 }
 
 export function ThemeToggle() {

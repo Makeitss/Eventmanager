@@ -109,6 +109,8 @@ export interface Wish {
   focus: Product | null;
   /** Uno parecido que cuesta menos que el elegido. */
   alternative: Product | null;
+  /** Lo quiere nuevo: no se le ofrecen usados. */
+  sealed: boolean;
   /** Pidió algo más barato y ya vio lo más económico que hay. */
   cheapest: boolean;
 }
@@ -239,7 +241,7 @@ export function wishOf(lines: Line[], inventory: Product[]): Wish {
   for (let i = turns.length - 1; i >= 0 && !brands.length && !outside; i--) if (!turns[i]!.out) brands = brandsAsked(turns[i]!.body).filter((b) => !refused.includes(b));
   if (brands.length && kinds.length && !brandsAsked(now).length && !stock.some((p) => kinds.includes(kindOf(p) ?? '') && brands.includes(brandOf(p) ?? ''))) brands = [];
   const budget = [...theirs].reverse().map(budgetIn).find((n) => n !== null) ?? null;
-  const w: Wish = { model: outside ? null : a.model, color: a.color, exact: [], missing: '', insists: false, accepted: false, outside, outsideAsked: false, company: COMPANY.test(now), kinds, brands, refused, budget, newest: NEWEST.test(fresh) && !NOT_NEW.test(fresh), picks: [], over: false, cheapest: false, also: [], focus: null, alternative: null };
+  const w: Wish = { model: outside ? null : a.model, color: a.color, exact: [], missing: '', insists: false, accepted: false, outside, outsideAsked: false, company: COMPANY.test(now), kinds, brands, refused, budget, newest: NEWEST.test(fresh) && !NOT_NEW.test(fresh), picks: [], over: false, sealed: false, cheapest: false, also: [], focus: null, alternative: null };
   const several = modelsIn(withoutRefusals(fresh));
   if (several.length > 1) w.also = several.map((m) => `${m.label}: ${stock.some((p) => isModel(p, m) && (!m.cap || capacityOf(p) === m.cap)) ? 'sí está' : 'NO APARECE tal cual'}`);
   if (outside) { const first = turns.findIndex((x) => !x.out && plain(x.body).includes(outside)); w.outsideAsked = turns.slice(first + 1).some((x) => x.out); return w; }
@@ -299,6 +301,9 @@ export function wishOf(lines: Line[], inventory: Product[]): Wish {
   if (absent) { w.missing = absent.label; w.picks = absent.near.slice(0, 3); return w; }
   if (!kinds.length && !brands.length) return w;
   let pool = stock.filter((p) => canQuote(p) && (kinds.length ? kinds.includes(kindOf(p) ?? '') : kindOf(p) !== 'Accesorios') && (!brands.length || brands.includes(brandOf(p) ?? '')) && !refused.includes(brandOf(p) ?? ''));
+  // «Un celular nuevo»: los usados no son lo que pidió, si hay nuevos.
+  w.sealed = SEALED.test(now.replace(/\b(?:mas|tan|muy) nuev[oa]s?/g, ' ')) && !/\b(?:usad[oa]s?|segunda|exhibicion)\b/.test(now);
+  if (w.sealed && pool.some((p) => !isUsed(p))) pool = pool.filter((p) => !isUsed(p));
   const series = brands.includes('Samsung') ? plain(theirs.join('\n')).match(/\b(?:linea|serie|gama)\s+([asz])\b/)?.[1] : undefined;
   if (series) { const s = pool.filter((p) => new RegExp(`\\b${series}\\d{1,2}\\b`).test(plain(p.name))); if (s.length) pool = s; }
   const gen = (p: Product) => Number(tokens(p.name).find((x) => /^1\d$/.test(x)) ?? 0);
@@ -307,21 +312,26 @@ export function wishOf(lines: Line[], inventory: Product[]): Wish {
     if (top) w.picks = pool.filter((p) => gen(p) === top || /\bduo\b/i.test(p.name)).sort((x, y) => gen(y) - gen(x) || x.price! - y.price!).slice(0, 4);
     if (w.picks.length) return w;
   }
-  const prices = [...ours.matchAll(/\$\s?(\d[\d.]*)/g)].map((m) => Number(m[1]!.replace(/\D/g, ''))).filter((n) => n >= 100_000);
+  // Más barato que lo más económico del último mensaje con precios.
+  const pricesIn = (s: string) => [...s.matchAll(/\$\s?(\d[\d.]*)/g)].map((m) => Number(m[1]!.replace(/\D/g, ''))).filter((n) => n >= 100_000);
+  const prices = [...turns].reverse().filter((x) => x.out).map((x) => pricesIn(x.body)).find((x) => x.length) ?? [];
   const cheaper = CHEAPER.test(fresh) && prices.length > 0;
-  const limit = cheaper ? prices.at(-1)! - 1 : budget ? budget * 1.05 : null;
+  const limit = cheaper ? Math.min(...prices) - 1 : budget ? budget * 1.05 : null;
   const inside = limit ? pool.filter((p) => p.price! <= limit) : pool;
   if (limit && !inside.length) { w.over = pool.length > 0 && !cheaper; w.cheapest = cheaper; w.picks = [...pool].sort((x, y) => x.price! - y.price!).slice(0, 3); return w; }
   // Con presupuesto, o si pidió algo mejor, primero lo mejor que le alcanza.
   if (limit || series || BETTER.test(plain(theirs.slice(-3).join('\n')))) w.picks = [...inside].sort((x, y) => y.price! - x.price!).slice(0, 4);
   else {
-    w.picks = spread(inside, 6);
     // Un asesor no empieza por lo más barato de todo: primero el intermedio, y al lado uno mejor si pide calidad o uno más económico si no.
-    if (w.picks.length >= 3) {
-      const mid = Math.floor((w.picks.length - 1) / 2);
+    const ordered = (list: Product[]) => {
+      const s = spread(list, 6); if (s.length < 3) return s;
+      const mid = Math.floor((s.length - 1) / 2);
       const side = /\b(?:fotos?|camara|rapido|potente|juegos|rendimiento|almacenamiento|trabajo|buen[oa]?)\b/.test(now) ? mid + 1 : mid - 1;
-      w.picks = [w.picks[mid]!, w.picks[side]!, ...w.picks.filter((_, i) => i !== mid && i !== side)];
-    }
+      return [s[mid]!, s[side]!, ...s.filter((_, i) => i !== mid && i !== side)];
+    };
+    w.picks = ordered(inside);
+    // «Un celular», sin marca: que haya de donde escoger, Android y iPhone.
+    if (kinds.length === 1 && kinds[0] === 'Celulares' && !brands.length) w.picks = unique([...w.picks.slice(0, 2), ...ordered(inside.filter((p) => !isApple(p))).slice(0, 2), ...ordered(inside.filter(isApple)).slice(0, 2), ...w.picks]).slice(0, 6);
   }
   if (kinds.includes('Computadores') && /\bgamer|gaming|para (?:jugar|juegos)\b/.test(now)) {
     const g = pool.filter((p) => /rtx|gtx|gamer|gaming|cyborg|rog|legion/i.test(p.name));
@@ -334,6 +344,10 @@ export function wishOf(lines: Line[], inventory: Product[]): Wish {
 }
 
 // ---------- Comprobar lo que escribió la IA ----------
+/** El primer mensaje siempre saluda, lo escriba quien lo escriba. */
+export const greeted = (reply: string, greet: string | null) => (!greet || !reply || /^[^\p{L}]*(?:hola|buen[oa]s? (?:d[ií]as?|tardes?|noches?))\b/iu.test(reply) ? reply : `Hola, ${greet}. ${reply}`);
+/** Demasiados precios seguidos en un mismo párrafo, o demasiados equipos en un mensaje. */
+export const crowded = (reply: string) => { const tags = (s: string) => (s.match(/\[\s*P\s*\d+\s*\]/gi) ?? []).length; return tags(reply) > 5 || reply.split('\n').some((l) => tags(l) > 2); };
 const CLAIMS = /\b(?:tenemos|tengo|hay|disponibles?|cuestan?|valen?|precio|recomiendo|manejamos|ofrezco|muestro|opcion|opciones|mira)\b/;
 /** Textos internos que nunca deben llegarle al cliente. */
 export const LEAKS = /\[[^\]\d]{3,}\]|el sistema (?:la|lo|te|calcula|cambia)|etiqueta de precio|\bhandoff\b|needs_human|INSTRUCCIONES DEL NEGOCIO|ESTADO DE LA VENTA|PASO SIGUIENTE|\bINVENTARIO\b|\bCAT[ÁA]LOGO\b/;
@@ -341,7 +355,7 @@ const capital = (s: string) => s.replace(/^([¡¿]?\s*)(\p{Ll})/u, (_, a: string
 /** Deja el texto como lo escribiría una persona: sin negritas ni códigos, con un solo saludo en todo el chat y el de la hora correcta. */
 export function polish(reply: string, greet: string | null) {
   let s = reply.replace(/\*+/g, '').replace(/\s*:?\s*el sistema la cambia por el valor exacto\.?/gi, '.').replace(/\b[A-Z]{1,2}'(?=[A-Za-z])/g, '').trim();
-  if (greet) return s.replace(/\bbuen[oa]s (?:d[ií]as|tardes|noches)\b/i, (m) => (/^B/.test(m) ? capital(greet) : greet));
+  if (greet) return greeted(s, greet).replace(/\bbuen[oa]s (?:d[ií]as|tardes|noches)\b/i, (m) => (/^B/.test(m) ? capital(greet) : greet));
   const before = s;
   for (let i = 0; i < 3; i++) s = s.replace(/^\s*¡?\s*hola\b[^.!?¡¿,:\n]{0,30}(?:[.!,:]+\s*|\s+(?=[¡¿]))/i, '').replace(/^\s*¡?\s*(?:muy )?buen[oa]s (?:d[ií]as|tardes|noches)\b[^.!?¡¿,\n]{0,25}[.!,]+\s*/i, '').replace(/^\s*¡?\s*gracias por (?:escribir\w*|contactar\w*)[^.!?\n]{0,25}[.!,]+\s*/i, '');
   return s.length >= 10 ? capital(s) : before;
@@ -401,6 +415,26 @@ const colorsOf = (p: Product) => (p.details.match(/Color(?:es)?: ([^.]+)\./)?.[1
 function offer(p: Product, color = '') {
   const c = color && hasColor(p, color) ? color : colorsOf(p);
   return `${p.name}${c && !plain(p.name).includes(plain(c)) ? ` en ${c}` : ''} por ${cop(p.price!)}${isUsed(p) ? ' (es un equipo usado, no sellado)' : ''}`;
+}
+const isApple = (p: Product) => brandOf(p) === 'Apple';
+/** Varios equipos: uno por línea, solo nombre y precio. El color, si lo pidió o si es lo que los distingue. */
+function menu(list: Product[], color = '') {
+  return list.map((p) => {
+    const c = color && hasColor(p, color) ? color : list.some((q) => q !== p && q.name === p.name) ? colorsOf(p) : '';
+    return `• ${p.name}${c && !plain(p.name).includes(plain(c)) ? ` en ${c}` : ''}${isUsed(p) && !/\busado\b/i.test(p.name) ? ' (usado)' : ''} - ${cop(p.price!)}`;
+  }).join('\n');
+}
+/** «te puedo ofrecer…»: uno en la frase, varios en lista. */
+const offers = (list: Product[], color = '') => (list.length < 2 ? `Claro que sí, te puedo ofrecer el ${offer(list[0]!, color)}. ` : `Claro que sí, te puedo ofrecer:\n\n${menu(list, color)}\n\n`);
+const NOUN: Record<string, [string, string]> = { Celulares: ['el mejor celular', 'celular'], Computadores: ['el mejor computador', 'computador'], Tablets: ['la mejor tablet', 'tablet'] };
+/** «Busco un celular»: pocas opciones, y se le pregunta qué quiere. Con celulares de varias marcas, los iPhone van aparte. */
+function firstOptions(w: Wish, fresh: string, shown = '') {
+  const noun = w.kinds.length === 1 ? NOUN[w.kinds[0]!] : undefined;
+  const apple = noun?.[1] === 'celular' && !w.brands.length ? w.picks.filter(isApple) : [], rest = w.picks.filter((p) => !apple.includes(p));
+  const split = apple.length > 0 && rest.length > 0;
+  const told = asksInfo(fresh) || /\bpara (?!mi\b|el\b|la\b)/.test(plain(fresh));
+  const intro = /\$\s?\d|qué l[oa] quieres usar/.test(shown) ? 'Claro que sí, con gusto.' : noun ? `Claro que sí, te ayudo a encontrar ${noun[0]} para ti.${told ? '' : ` Me gustaría saber qué tipo de ${noun[1]} te interesa y para qué ${noun[1] === 'tablet' ? 'la' : 'lo'} quieres usar.`}` : 'Claro que sí, con gusto te ayudo.';
+  return `${intro}\n\nEstas son muy buenas opciones:\n\n${menu((split ? rest : w.picks).slice(0, split ? 2 : 3))}${split ? `\n\nY si prefieres iPhone, te ofrezco:\n\n${menu(apple.slice(0, 2))}` : ''}\n\n¿Cuál te llama más la atención?`;
 }
 /** Lo que dice la guía interna para esta situación, unido a un equipo que sí está en el inventario. Vacío si no aplica. */
 function fromGuide(w: Wish, o: { fresh: string; business?: string; other?: boolean; shown?: string }): string {
@@ -477,20 +511,22 @@ export function compose(w: Wish, o: { name: string; greet: string | null; fresh:
   const [first, b] = w.picks as [Product, Product?];
   // «De lo que te mostré»: el mismo que se le acaba de recomendar, no otro.
   const a = ((o.other || o.advice) && o.shown && w.picks.find((p) => o.shown!.includes(p.name))) || first;
-  if (w.accepted && b) return say(`Claro: ${listing(w.picks.slice(0, 3).map((p) => `el ${offer(p, colorIn(t))}`))}. ¿Cuál te gustaría llevar?`);
+  if (w.accepted && b) return say(`Claro que sí, mira:\n\n${menu(w.picks.slice(0, 3), colorIn(t))}\n\n¿Cuál te gustaría llevar?`);
   if (w.accepted && o.other) return say(`El ${offer(a, colorIn(t) || w.color).replace(' por $', ' está en $')}. ¿Quieres que lo dejemos listo?`);
   if (w.accepted) return say(`Claro, te puedo ofrecer el ${offer(a, colorIn(t) || w.color)}. ¿Te gustaría llevar ese o quieres que veamos otra opción?`);
   if (w.model && !w.missing && ASKS_COLOR.test(t) && colorsOf(a)) return say(`El ${a.name} está en ${colorsOf(a)}. ¿Cuál te gusta más, o quieres ver otra opción?`.replace(colorsOf(a).includes(' y ') ? '\u0000' : 'Cuál te gusta más, o', 'Te gusta ese color o'));
   if (w.cheapest) return say(`La opción más económica que te puedo mostrar es el ${offer(a)}. ¿Te sirve esa o me cuentas qué presupuesto tienes en mente?`);
   if ((o.other || o.advice) && !w.over) return w.missing ? '' : say(`${o.other ? 'De lo que te mostré, yo' : 'Yo'} te recomiendo el ${offer(a, w.color)}. ¿Te gustaría ese o buscamos otra opción?`);
-  if (w.missing && w.also.some((x) => /sí está/.test(x))) return say(`Claro, te puedo ofrecer ${listing(w.picks.slice(0, 3).map((p) => `el ${offer(p)}`))}. Sobre ${listing(absent)}, te lo confirmo aparte. ¿Cuál te interesa más?`);
+  if (w.missing && w.also.some((x) => /sí está/.test(x))) return say(`${offers(w.picks.slice(0, 3))}Sobre ${listing(absent)}, te lo confirmo aparte. ¿Cuál te interesa más?`);
   if (w.missing && absent.length > 1) return say(`Sobre ${listing(absent)}, te los confirmo aparte. Lo más parecido que puedo mostrarte ya es el ${offer(a, w.color)}. ¿Te sirve esa opción mientras tanto?`);
   if (w.missing) return say(`Sobre el ${w.missing}, te lo confirmo aparte. Lo más parecido que puedo mostrarte ya es el ${offer(a, w.color)}. ¿Quieres que te confirme el precio del ${w.missing}, o te asesoro según para qué lo vas a usar?`);
-  if (w.model && absent.length) return say(`Claro, te puedo ofrecer ${listing(w.picks.slice(0, 3).map((p) => `el ${offer(p, w.color)}`))}. Sobre ${listing(absent)}, te lo confirmo aparte. ¿Cuál te interesa más?`);
-  if (w.model) return w.picks.length > 1 ? say(`Claro que sí. Te puedo ofrecer ${listing(w.picks.slice(0, 3).map((p) => `el ${offer(p, w.color)}`))}. ¿Cuál te gusta más?`) : say(`Claro que sí, te puedo ofrecer el ${offer(a, w.color)}. ¿Te gusta ese o quieres ver otra opción?`);
+  if (w.model && absent.length) return say(`${offers(w.picks.slice(0, 3), w.color)}Sobre ${listing(absent)}, te lo confirmo aparte. ¿Cuál te interesa más?`);
+  if (w.model) return w.picks.length > 1 ? say(`${offers(w.picks.slice(0, 3), w.color)}¿Cuál te gusta más?`) : say(`Claro que sí, te puedo ofrecer el ${offer(a, w.color)}. ¿Te gusta ese o quieres ver otra opción?`);
   if (w.over) { const fits = w.budget ? w.picks.find((p) => p !== a && p.price! <= w.budget! * 1.05) : undefined; return say(`Lo que más se acerca a lo que buscas es el ${offer(a)}, que se pasa un poco de tu presupuesto.${fits ? ` Dentro de tu presupuesto te puedo mostrar el ${offer(fits)}.` : ''} ¿Cuál te interesa más?`); }
-  if (w.budget && !w.over) return say(`Con tu presupuesto te recomiendo el ${offer(a)}.${b ? ` También te alcanza para el ${offer(b)}.` : ''} ¿Cuál te gusta más?`);
-  if (b) return say(`Para lo que buscas te puedo mostrar el ${offer(a)} y el ${offer(b)}. ¿Cuál te llama más la atención?`);
+  if (w.budget && !w.over) return say(b ? `Con tu presupuesto te recomiendo estas opciones:\n\n${menu(w.picks.slice(0, 3))}\n\n¿Cuál te gusta más?` : `Con tu presupuesto te recomiendo el ${offer(a)}. ¿Te gusta esa opción?`);
+  // Esa lista ya la vio: se le recomienda uno, no se le repite.
+  if (b && o.shown?.includes(`• ${first.name}`)) return say(`De lo que te mostré, yo te recomiendo el ${offer(first, w.color)}. ¿Te gustaría ese o buscamos otra opción?`);
+  if (b) return say(firstOptions(w, o.fresh, o.shown));
   return say(`Para lo que buscas te puedo mostrar el ${offer(a)}. ¿Te gusta esa opción?`);
 }
 
@@ -524,6 +560,8 @@ export function direct(w: Wish, fresh: string, advice: boolean) {
   if (w.accepted) return !OTHER_TOPIC.test(t) && (t.length < 60 || PRICE.test(t));
   // «Quiero un Samsung y un iPhone 17»: pide varias cosas y hay que responder por todas.
   if (OTHER_TOPIC.test(t) || advice || brandsAsked(fresh).length > 1) return false;
+  // «Busco un celular», sin más: saludo, pocas opciones y la pregunta. Si dijo para qué o cómo lo quiere, lo asesora la IA.
+  if (w.picks.length > 1 && !w.model && !w.missing && !w.budget && !w.newest && !w.color && !w.refused.length && kindsAsked(fresh).length === 1 && w.kinds.length === 1 && NOUN[w.kinds[0]!] && t.length < 90 && PRICE.test(t) && !/\b(?:para (?!mi\b)|con\b|otr[oa]s?\b|barat|economic|gama|mejor|grande|pequen|liviano|usad|segunda)/.test(t)) return true;
   return !!w.missing || w.cheapest || w.over || (!!w.model && w.exact.length > 0 && (PRICE.test(t) || t.length < 40));
 }
 
@@ -555,16 +593,19 @@ export function needsPrice(w: Wish, turns: Line[]): boolean {
 }
 
 /** Lo que la IA tiene que saber del pedido, en palabras. */
-export function wishText(w: Wish): string {
+export function wishText(w: Wish, /** Ya se le dio su precio. */ told = false): string {
   const out: string[] = []; const names = w.picks.map((p) => p.name).join('; ');
-  if (w.model && !w.missing) out.push(`- Pidió: ${w.model.label}${w.color ? ` en ${w.color}` : ''}. SÍ está en INVENTARIO: háblale de ese y dale su precio.`);
+  if (w.model && !w.missing) out.push(`- Pidió: ${w.model.label}${w.color ? ` en ${w.color}` : ''}. SÍ está en INVENTARIO: háblale de ese${told ? '' : ' y dale su precio'}.`);
+  if (w.focus && told) out.push('- YA SABE de qué equipo hablan, su precio, su estado y su color: no se los repitas si no los pregunta. Di «este celular» o «este equipo» en vez del nombre completo.');
   if (w.focus && !w.model) out.push(`- No le preguntes otra vez qué busca.`);
-  if (w.accepted) out.push(`- Siguió con lo que le mostraste: ${names}. Dale el precio y los detalles de ese${w.missing ? `; ya no hables del ${w.missing}` : ''}.`);
+  if (w.accepted && told) out.push(`- Siguen hablando de: ${names}.`);
+  else if (w.accepted) out.push(`- Siguió con lo que le mostraste: ${names}. Dale el precio y los detalles de ese${w.missing ? `; ya no hables del ${w.missing}` : ''}.`);
   else if (w.missing) out.push(`- Pidió: ${w.missing}. ESO EXACTO NO APARECE en el inventario. No digas que lo tienes, ni que no hay, ni lo cambies por otro sin avisar: dile que el ${w.missing} se lo confirmas aparte, ${names ? `muéstrale lo más parecido (${names}) aclarando en qué se diferencia, y pregúntale si quiere que le confirmes el precio del que pidió` : 'y pregúntale para cuándo lo necesita'}. Si pregunta cómo es o para qué sirve, ASESÓRALO igual sobre el ${w.missing} con la INVESTIGACIÓN EN INTERNET y la GUÍA DE ASESORÍA, sin dar su precio.`);
   if (w.also.length) out.push(`- Nombró varios equipos; respóndele por todos en el mismo mensaje: ${w.also.join('; ')}.`);
   if (w.outside) out.push(`- Pidió: ${w.outside}. No es un producto de la lista: no le pidas especificaciones técnicas ni le ofrezcas otra cosa. Asesóralo con la GUÍA DE ASESORÍA y hazle UNA pregunta sencilla.`);
   if (w.newest && names) out.push(`- Quiere lo más nuevo. Lo más nuevo del inventario es: ${names}. No le ofrezcas generaciones anteriores.`);
   if (w.cheapest && names) out.push(`- Quiere algo más económico y ya vio lo más barato: ${w.picks[0]!.name}. Díselo con amabilidad y pregúntale su presupuesto. No digas que se pasa.`);
+  if (w.sealed) out.push('- Lo quiere NUEVO: no le ofrezcas usados.');
   if (w.refused.length) out.push(`- NO le gusta: ${w.refused.join(', ')}. No se lo vuelvas a ofrecer.`);
   if (w.budget && names && !w.model) out.push(w.over ? `- Ya dijo su presupuesto: no se lo preguntes. Lo que busca se pasa un poco: díselo con franqueza y ofrécele también lo mejor que sí le alcanza. Opciones: ${names}.` : `- Ya dijo su presupuesto: no se lo preguntes. Le alcanza para: ${names}. Recomiéndale una de esas.`);
   if (w.picks.some(isUsed)) out.push('- Los equipos que dicen «usado» NO son nuevos ni sellados: nunca digas que lo son. Si pregunta, dile que son usados y su salud de batería.');

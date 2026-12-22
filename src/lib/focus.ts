@@ -1,6 +1,7 @@
 // De qué equipo se está hablando. Sigue toda la conversación: lo que el cliente nombra («la mac air de 15»), lo que se le
 // recomendó y aceptó («sí me gusta, ¿qué precio tiene?») y lo que deja atrás. Sirve para cualquier producto del inventario,
 // no solo celulares. Así Respi no vuelve a preguntar qué busca cuando ya habían quedado en un equipo.
+import { asksInfo } from './playbook';
 import { brandOf, kindOf, kindsAsked, tokens, VARIANTS, type Product } from './inventory';
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -95,7 +96,10 @@ export function focusOf(lines: { out: boolean; body: string }[], stock: Product[
     if (REJECTS.test(t)) return take([], i);
     const order = /\b(?:el|la) (?:primer[oa]|segund[oa])\b/.exec(t);
     if (order && shown.length > 1) { const p = shown[/segund/.test(order[0]) ? 1 : 0]; if (p) return take([p], i); }
-    if (!shown.length || !REFERS.test(t) || kinds.length) return;
+    // «El pixel», de los que se le mostraron: la palabra que solo tiene ese.
+    const alone = shown.filter((p) => words(p.name).some((w) => w.length > 3 && !/\d/.test(w) && words(t).includes(w) && !shown.some((q) => q !== p && words(q.name).includes(w))));
+    if (shown.length > 1 && alone.length === 1) return take(alone, i);
+    if (!shown.length || !(REFERS.test(t) || (shown.length === 1 && asksInfo(t))) || kinds.length) return;
     // Ya había uno y se le mostró otro: solo cambia si dice que ese le gusta.
     if (!cur.length || (lead && !shown.some((p) => cur.includes(p)) && /\bme (?:gusta|interesa|convence|sirve)\b|\b(?:ese|esa|este|esta)\b|\bdale\b/.test(t))) take(shown, i);
   });
