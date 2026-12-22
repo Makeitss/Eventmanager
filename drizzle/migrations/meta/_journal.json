@@ -57,6 +57,20 @@
       "when": 1797712053413,
       "tag": "0007_notes_change_needs_line_access",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797909490711,
+      "tag": "0008_close_direct_access_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797909509045,
+      "tag": "0009_create_ad_reviews",
+      "breakpoints": true
     }
   ]
 }
